@@ -1,0 +1,22 @@
+# Build outputs
+bin/
+*.exe
+*.dll
+*.pdb
+
+# Large native runtime library (fetched automatically by MpvDownloader on first launch,
+# or placed locally at lib/mpv-2.dll prior to running build.bat)
+lib/*.dll
+
+# IDE and editor files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.sln.docstates
+
+# Logs and OS metadata
+*.log
+Thumbs.db
+Desktop.ini
