@@ -30,7 +30,7 @@ A lightweight native Windows desktop music client modeled after [Metrolist](http
 | :---: | :---: | :---: |
 | <img src="static/home.jpg" alt="Home screen with mood chips and Listen again" width="240" /> | <img src="static/home2.jpg" alt="Home Albums for you and Mixed for you shelves" width="240" /> | <img src="static/search.jpg" alt="Search suggestions and artist results" width="240" /> |
 
-| Artist Page | Now Playing | Synced Lyrics & Romaji |
+| Artist Page | Synced Lyrics & Romaji | Now Playing |
 | :---: | :---: | :---: |
 | <img src="static/artistpage.jpg" alt="Artist page with hero banner and About section" width="240" /> | <img src="static/player2.jpg" alt="Now Playing view with Dynamic Theme" width="240" /> | <img src="static/player.jpg" alt="Fullscreen synced lyrics with Japanese Romaji" width="240" /> |
 
