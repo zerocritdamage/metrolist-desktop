@@ -1,0 +1,9 @@
+{
+  "id": "custom-wallpaper",
+  "name": "Custom Wallpaper",
+  "version": "1.0.0",
+  "author": "zerocritdamage",
+  "description": "Display a blurred or dimmed custom image wallpaper behind the app UI",
+  "entryAssembly": "CustomWallpaperPlugin.dll",
+  "apiVersion": 1
+}

@@ -1,0 +1,9 @@
+{
+  "id": "custom-font",
+  "name": "Custom Font",
+  "version": "1.0.0",
+  "author": "zerocritdamage",
+  "description": "Override the app UI and lyrics font family and text scale live",
+  "entryAssembly": "CustomFontPlugin.dll",
+  "apiVersion": 1
+}

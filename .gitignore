@@ -1,5 +1,6 @@
 # Build outputs
 bin/
+dist/
 *.exe
 *.dll
 *.pdb
@@ -20,3 +21,13 @@ lib/*.dll
 *.log
 Thumbs.db
 Desktop.ini
+
+# Local credentials and upstream reference material
+cookies.txt
+WebAuth/
+Refrences/
+
+# Local planning and agent workspace files
+ROADMAP.md
+CODEBASE_MAP.md
+.agents/

@@ -2,16 +2,13 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
-using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
-using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 // ===============================================================
@@ -58,6 +55,23 @@ class Track
 
     public bool IsOnline { get { return Src != null && Src.StartsWith("yt:", StringComparison.Ordinal); } }
     public string VideoId { get { return IsOnline ? Src.Substring(3) : null; } }
+
+    public static bool SameIdentity(Track a, Track b)
+    {
+        if (a == null || b == null) return false;
+        if (object.ReferenceEquals(a, b)) return true;
+        if (!string.IsNullOrEmpty(a.Src) && string.Equals(a.Src, b.Src, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!string.IsNullOrEmpty(a.VideoId) && string.Equals(a.VideoId, b.VideoId, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    public static string GetShareUrl(Track t)
+    {
+        if (t == null) return "";
+        if (t.IsOnline && !string.IsNullOrEmpty(t.VideoId))
+            return "https://music.youtube.com/watch?v=" + t.VideoId;
+        return t.Src ?? "";
+    }
 
     static readonly Regex Noise = new Regex(
         @"\s*[\(\[\{][^\)\]\}]*(official|lyric|audio|video|visuali[sz]er|hd|4k|remaster)[^\)\]\}]*[\)\]\}]",
@@ -128,7 +142,7 @@ class Track
         return tr;
     }
 
-    public string ArtistShown { get { return string.IsNullOrEmpty(Artist) ? "Unknown artist" : Artist; } }
+    public string ArtistShown { get { return string.IsNullOrEmpty(Artist) ? "Unknown artist" : ArtistAliasService.GetDisplay(Artist, ChannelId); } }
     public string AlbumShown { get { return Album ?? ""; } }
 
     public static Track FromPath(string path)
@@ -150,5 +164,9 @@ class Track
 class Playlist
 {
     public string Name;
+    public string CoverPath;
+    public string RemoteBrowseId = "";
+    public string RemoteThumbUrl = "";
     public List<string> Paths = new List<string>();
+    public Dictionary<string, string> RemoteSetVideoIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 }

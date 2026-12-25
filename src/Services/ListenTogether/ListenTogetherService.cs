@@ -1,53 +1,372 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-// ===============================================================
-//  Metrolist Listen Together Service (1:1 port of ListenTogetherClient.kt & MessageCodec.kt)
-//  Connects to wss://metroserverx.meowery.eu/ws using Protobuf wire format + GZIP
-// ===============================================================
-class ListenTogetherUser
+static partial class ListenTogetherService
 {
-    public string UserId = "";
-    public string Username = "";
-    public bool IsHost = false;
-    public bool IsPending = false;
-}
-
-class ListenTogetherSuggestion
-{
-    public string TrackId = "";
-    public string Title = "";
-    public string Artist = "";
-    public int DurationSec = 0;
-    public string SuggestedBy = "";
-}
-
-static class ListenTogetherService
-{
-    public static string ServerUrl = "wss://metroserverx.meowery.eu/ws";
+    public const string DefaultServerUrl = "wss://metroserverx.meowery.eu/ws";
+    public static string ServerUrl = DefaultServerUrl;
     public static string Username = Environment.UserName;
     public static string RoomCode = "";
     public static string UserId = "";
     public static bool IsConnected = false;
+    public static bool IsConnecting = false;
+    public static bool WaitingForApproval = false;
     public static bool IsHost = false;
+    public static bool IsActive { get { return IsConnected || IsConnecting || WaitingForApproval; } }
+    public static bool HasUnreadVotes = false;
+    public static int MaxRoomSize = 16;
+    public static bool AutoApproveJoinRequests = false;
+    public static bool SoundAlertsEnabled = true;
+    public static bool BringToFrontOnJoin = true;
+    private static bool _songVotingEnabled = true;
+    public static bool SongVotingEnabled
+    {
+        get { return _songVotingEnabled; }
+        set
+        {
+            if (_songVotingEnabled == value) return;
+            _songVotingEnabled = value;
+            Interlocked.Increment(ref _modeEpoch);
+            ClearPendingHostFreestyle();
+            ClearPendingHostBroadcast();
+            ClearPendingGuestFreestyle();
+            if (IsConnected && IsHost)
+                SendRoomConfigOnly();
+        }
+    }
+    public static int VotesRequired = 2;
+    public static int VoteMinUsers = 2;
+    public static bool HasHostRoomConfig = false;
+    public static bool RoomSongVotingEnabled = true;
+    public static int RoomVotesRequired = 2;
+    public static int RoomVoteMinUsers = 2;
+    public static int RoomMaxRoomSize = 16;
+    public static bool EffectiveSongVotingEnabled { get { return (IsConnected && !IsHost && HasHostRoomConfig) ? RoomSongVotingEnabled : _songVotingEnabled; } }
+    public static int EffectiveVotesRequired { get { return (IsConnected && !IsHost && HasHostRoomConfig) ? RoomVotesRequired : VotesRequired; } }
+    public static int EffectiveVoteMinUsers { get { return (IsConnected && !IsHost && HasHostRoomConfig) ? RoomVoteMinUsers : VoteMinUsers; } }
+    public static int EffectiveMaxRoomSize { get { return (IsConnected && !IsHost && HasHostRoomConfig) ? RoomMaxRoomSize : MaxRoomSize; } }
+    public static bool IsGuestSeekLocked { get { return IsConnected && !IsHost && EffectiveSongVotingEnabled; } }
+    public static long ModeEpoch { get { return Interlocked.Read(ref _modeEpoch); } }
+    public static int SessionId { get { return Interlocked.CompareExchange(ref _sessionId, 0, 0); } }
+    private const string RoomConfigPrefix = "__ml_cfg:";
+    private const string GuestCmdPrefix = "__ml_cmd:";
     public static string StatusText = "Disconnected";
     public static readonly List<ListenTogetherUser> Users = new List<ListenTogetherUser>();
+    public static readonly List<string> BlockedUsernames = new List<string>();
+    public static readonly List<ListenTogetherJoinRequest> PendingJoinRequests = new List<ListenTogetherJoinRequest>();
     public static readonly List<ListenTogetherSuggestion> Suggestions = new List<ListenTogetherSuggestion>();
     public static readonly List<string> EventLog = new List<string>();
+    private static readonly HashSet<string> _localVotedTrackIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     public static Action StateChanged;
-    // (actionType, videoId, title, artist, durSec, positionSec, isPlaying)
-    public static Action<string, string, string, string, int, double, bool> RemotePlaybackReceived;
+    public static Action<string, string> JoinRequestReceived;
+    public static Action<string> KickedOrRejected;
+    public static Action<ListenTogetherSuggestion, bool> SongSuggestionReceived;
+    public static Action HostFreestyleRequestPending;
+    public static Action<string, double, string> GuestControlReceived;
+    public static Action<string, Track, string> GuestQueueCommandReceived;
+    // (actionType, videoId, title, artist, durSec, positionSec, isPlaying, playbackRev)
+    public static Action<string, string, string, string, int, double, bool, long> RemotePlaybackReceived;
+    public static Action<List<Track>> RemoteQueueBatchReceived;
+    public static Func<Track> GetHostTrack;
+    public static Func<List<Track>> GetHostQueue;
+    public static Func<double> GetHostPosition;
+    public static Func<bool> GetHostIsPlaying;
 
+    private class OutboundEnvelope
+    {
+        public string MsgType;
+        public byte[] Payload;
+        public string CoalesceKey;
+        public int SessionId;
+    }
+
+    private static readonly object _usersLock = new object();
+    private static readonly object _sendLock = new object();
+    private static readonly object _sendQueueLock = new object();
+    private static readonly object _queueSyncLock = new object();
+    private static readonly object _rateLimitLock = new object();
+    private static readonly object _guestSlotLock = new object();
+    private static readonly object _hostFreestyleLock = new object();
+    private static readonly object _hostBroadcastLock = new object();
+
+    private static readonly List<OutboundEnvelope> _outboundQueue = new List<OutboundEnvelope>();
+    private static bool _sendDrainRunning = false;
+
+    private const int GuestTrackPaceBaseMs = 220;
+    private const int GuestTrackPaceMedMs = 400;
+    private const int GuestTrackPaceHeavyMs = 650;
+    private const int GuestTrackMaxStarveMs = 900;
+    private const int GuestPlayPausePaceMs = 180;
+    private const int GuestSeekPaceMs = 120;
+    private const int GuestVoteCooldownMs = 600;
+    private const int GuestSameTrackDedupMs = 1000;
+    private const int GuestQueueCmdCooldownMs = 250;
+    private const int HostGuestQueueCmdCooldownMs = 250;
+
+    private const int HostFreestylePaceBaseMs = 260;
+    private const int HostFreestylePaceMedMs = 450;
+    private const int HostFreestylePaceHeavyMs = 650;
+    private const int HostFreestyleMaxStarveMs = 900;
+
+    private const int HostBroadcastPaceBaseMs = 260;
+    private const int HostBroadcastPaceMedMs = 450;
+    private const int HostBroadcastPaceHeavyMs = 650;
+    private const int HostBroadcastMaxStarveMs = 900;
+
+    private const int BufferReadyDedupMs = 400;
+    private const int OutboundBacklogPaceMs = 25;
+
+    private static long _lastGuestTrackSendTicks = 0;
+    private static long _lastGuestPlayPauseSendTicks = 0;
+    private static long _lastGuestSeekSendTicks = 0;
+    private static long _lastGuestQueueCmdSendTicks = 0;
+    private static long _lastGuestVoteSendTicks = 0;
+    private static long _lastHostGuestQueueCmdExecTicks = 0;
+    private static long _lastHostResyncReplyTicks = 0;
+    private static long _lastGuestResyncReqTicks = 0;
+
+    private static string _lastBufferReadyTrackId = "";
+    private static long _lastBufferReadyTicks = 0;
+
+    private static int _sessionId = 1;
+    private static long _modeEpoch = 1;
+    private static long _hostPlaybackRev = 0;
+    private static long _guestLastAppliedPlaybackRev = 0;
+    private static long _guestReqSeq = 0;
+    private static long _hostIncomingReqSeq = 0;
+
+    private static Track _guestPendingTrack = null;
+    private static int _guestPendingSkipDelta = 0;
+    private static string _guestPendingPlayPause = null;
+    private static bool _guestHasPendingSeek = false;
+    private static double _guestPendingSeekSec = 0.0;
+    private static long _guestPendingModeEpoch = 0;
+    private static int _guestPendingSessionId = 0;
+    private static int _guestTrackBurstCount = 0;
+    private static long _guestBurstPendingSinceTicks = 0;
+    private static string _lastGuestSentTrackId = "";
+    private static System.Threading.Timer _guestFlushTimer = null;
+
+    private static HostFreestyleRequest _pendingHostFreestyle = null;
+    private static bool _hostFreestyleReady = false;
+    private static bool _hostFreestyleNotifyQueued = false;
+    private static long _lastHostFreestyleExecTicks = 0;
+    private static int _hostFreestyleBurstCount = 0;
+    private static long _hostFreestylePendingSinceTicks = 0;
+    private static System.Threading.Timer _hostFreestyleFlushTimer = null;
+
+    private static string _hostPendingBroadcastAction = null;
+    private static Track _hostPendingBroadcastTrack = null;
+    private static double _hostPendingBroadcastPos = 0.0;
+    private static bool _hostPendingBroadcastPlaying = false;
+    private static long _hostPendingBroadcastRev = 0;
+    private static int _hostPendingBroadcastSessionId = 0;
+    private static long _lastHostBroadcastSendTicks = 0;
+    private static int _hostBroadcastBurstCount = 0;
+    private static long _hostBroadcastPendingSinceTicks = 0;
+    private static System.Threading.Timer _hostBroadcastFlushTimer = null;
+
+    private static readonly DateTime UnixEpoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     private static ClientWebSocket _ws;
     private static CancellationTokenSource _cts;
-    private static System.Windows.Forms.Timer _pingTimer;
+    private static CancellationTokenSource _queueSyncCts;
+    private static string _lastSyncedQueueSig = "";
+    private static System.Threading.Timer _pingTimer;
+    private static long _pingSeq = 0;
+
+    public static List<ListenTogetherUser> GetUsersSnapshot()
+    {
+        lock (_usersLock)
+        {
+            List<ListenTogetherUser> copy = new List<ListenTogetherUser>(Users.Count);
+            for (int i = 0; i < Users.Count; i++)
+            {
+                ListenTogetherUser u = Users[i];
+                if (u == null) continue;
+                copy.Add(new ListenTogetherUser
+                {
+                    UserId = u.UserId,
+                    Username = u.Username,
+                    IsHost = u.IsHost,
+                    IsPending = u.IsPending,
+                    IsConnected = u.IsConnected
+                });
+            }
+            return copy;
+        }
+    }
+
+    public static int GetConnectedUserCount()
+    {
+        lock (_usersLock)
+        {
+            int count = 0;
+            for (int i = 0; i < Users.Count; i++)
+            {
+                if (Users[i] != null && Users[i].IsConnected) count++;
+            }
+            if (IsConnected && count < 1) count = 1;
+            return count;
+        }
+    }
+
+    public static List<ListenTogetherJoinRequest> GetPendingJoinRequestsSnapshot()
+    {
+        lock (_usersLock)
+        {
+            List<ListenTogetherJoinRequest> copy = new List<ListenTogetherJoinRequest>(PendingJoinRequests.Count);
+            for (int i = 0; i < PendingJoinRequests.Count; i++)
+            {
+                ListenTogetherJoinRequest r = PendingJoinRequests[i];
+                if (r == null) continue;
+                copy.Add(new ListenTogetherJoinRequest { UserId = r.UserId, Username = r.Username });
+            }
+            return copy;
+        }
+    }
+
+    public static List<string> GetBlockedUsersSnapshot()
+    {
+        lock (_usersLock)
+        {
+            return new List<string>(BlockedUsernames);
+        }
+    }
+
+    public static bool IsUserBlocked(string username)
+    {
+        if (string.IsNullOrWhiteSpace(username)) return false;
+        string trimmed = username.Trim();
+        lock (_usersLock)
+        {
+            for (int i = 0; i < BlockedUsernames.Count; i++)
+            {
+                if (string.Equals(BlockedUsernames[i], trimmed, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    public static void SetMaxRoomSize(int size)
+    {
+        int clamped = Math.Max(2, Math.Min(16, size));
+        if (MaxRoomSize == clamped) return;
+        MaxRoomSize = clamped;
+        NotifyState();
+    }
+
+    public static void SetVotesRequired(int count)
+    {
+        int clamped = Math.Max(0, Math.Min(8, count));
+        if (VotesRequired == clamped) return;
+        VotesRequired = clamped;
+        NotifyState();
+    }
+
+    public static void SetVoteMinUsers(int count)
+    {
+        int clamped = Math.Max(1, Math.Min(8, count));
+        if (VoteMinUsers == clamped) return;
+        VoteMinUsers = clamped;
+        NotifyState();
+    }
+
+    public static int GetPendingVoteCount()
+    {
+        lock (_usersLock)
+        {
+            return Suggestions.Count;
+        }
+    }
+
+    public static bool HasLocalVoted(string videoId)
+    {
+        if (string.IsNullOrEmpty(videoId)) return false;
+        lock (_usersLock)
+        {
+            return _localVotedTrackIds.Contains(videoId);
+        }
+    }
+
+    public static List<ListenTogetherSuggestion> GetSuggestionsSnapshot()
+    {
+        lock (_usersLock)
+        {
+            List<ListenTogetherSuggestion> copy = new List<ListenTogetherSuggestion>(Suggestions.Count);
+            for (int i = 0; i < Suggestions.Count; i++)
+            {
+                ListenTogetherSuggestion s = Suggestions[i];
+                if (s == null) continue;
+                copy.Add(CloneSuggestion(s));
+            }
+            return copy;
+        }
+    }
+
+    private static ListenTogetherSuggestion CloneSuggestion(ListenTogetherSuggestion s)
+    {
+        ListenTogetherSuggestion c = new ListenTogetherSuggestion
+        {
+            SuggestionId = s.SuggestionId,
+            TrackId = s.TrackId,
+            Title = s.Title,
+            Artist = s.Artist,
+            DurationSec = s.DurationSec,
+            SuggestedBy = s.SuggestedBy
+        };
+        c.VoterUserIds.AddRange(s.VoterUserIds);
+        c.SuggestionIds.AddRange(s.SuggestionIds);
+        return c;
+    }
+
+    public static string SerializeBlockedUsers()
+    {
+        List<string> snap = GetBlockedUsersSnapshot();
+        if (snap.Count == 0) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < snap.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(snap[i])) continue;
+            if (sb.Length > 0) sb.Append(',');
+            sb.Append(Uri.EscapeDataString(snap[i].Trim()));
+        }
+        return sb.ToString();
+    }
+
+    public static void LoadBlockedUsers(string raw)
+    {
+        lock (_usersLock)
+        {
+            BlockedUsernames.Clear();
+            if (string.IsNullOrWhiteSpace(raw)) return;
+            string[] parts = raw.Split(',');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(parts[i])) continue;
+                string name;
+                try { name = Uri.UnescapeDataString(parts[i].Trim()).Trim(); }
+                catch { name = parts[i].Trim(); }
+                if (string.IsNullOrEmpty(name)) continue;
+                bool exists = false;
+                for (int j = 0; j < BlockedUsernames.Count; j++)
+                {
+                    if (string.Equals(BlockedUsernames[j], name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists) BlockedUsernames.Add(name);
+            }
+        }
+    }
 
     public static void Log(string msg)
     {
@@ -83,514 +402,59 @@ static class ListenTogetherService
 
     public static void LeaveRoom()
     {
+        LeaveRoom(true);
+    }
+
+    public static void LeaveRoom(bool playSound)
+    {
+        bool wasActive = IsConnected || WaitingForApproval;
+        bool wasHost = IsHost && IsConnected;
         try
         {
             if (_ws != null && _ws.State == WebSocketState.Open)
             {
+                if (wasHost)
+                {
+                    List<string> pendingToReject = new List<string>();
+                    List<string> guestsToKick = new List<string>();
+                    lock (_usersLock)
+                    {
+                        for (int i = 0; i < PendingJoinRequests.Count; i++)
+                        {
+                            ListenTogetherJoinRequest r = PendingJoinRequests[i];
+                            if (r != null && !string.IsNullOrEmpty(r.UserId))
+                                pendingToReject.Add(r.UserId);
+                        }
+                        for (int i = 0; i < Users.Count; i++)
+                        {
+                            ListenTogetherUser u = Users[i];
+                            if (u != null && !u.IsHost && !string.IsNullOrEmpty(u.UserId) && u.UserId != UserId)
+                                guestsToKick.Add(u.UserId);
+                        }
+                    }
+                    for (int i = 0; i < pendingToReject.Count; i++)
+                    {
+                        List<byte> rp = new List<byte>();
+                        rp.AddRange(ProtoWriteString(1, pendingToReject[i]));
+                        rp.AddRange(ProtoWriteString(2, "Host ended the session"));
+                        SendEnvelope("reject_join", rp.ToArray());
+                    }
+                    for (int i = 0; i < guestsToKick.Count; i++)
+                    {
+                        List<byte> kp = new List<byte>();
+                        kp.AddRange(ProtoWriteString(1, guestsToKick[i]));
+                        kp.AddRange(ProtoWriteString(2, "Host ended the session"));
+                        SendEnvelope("kick_user", kp.ToArray());
+                    }
+                    if (pendingToReject.Count > 0 || guestsToKick.Count > 0)
+                        Thread.Sleep(80);
+                }
                 SendEnvelope("leave_room", new byte[0]);
             }
         }
         catch { }
-        DisconnectInternal("Left room");
+        DisconnectInternal(wasHost ? "Ended session" : "Left room");
+        if (playSound && wasActive) ListenTogetherSounds.PlayUserDisconnected();
     }
 
-    private static void DisconnectInternal(string status)
-    {
-        try { if (_cts != null) _cts.Cancel(); } catch { }
-        try { if (_ws != null) _ws.Dispose(); } catch { }
-        _ws = null;
-        IsConnected = false;
-        IsHost = false;
-        RoomCode = "";
-        Users.Clear();
-        Suggestions.Clear();
-        StatusText = status;
-        NotifyState();
-    }
-
-    private static void ConnectAndSend(bool create, string roomToJoin)
-    {
-        DisconnectInternal("Connecting to " + ServerUrl + "...");
-        Log("Connecting to " + ServerUrl + "...");
-
-        ThreadPool.QueueUserWorkItem(delegate
-        {
-            try
-            {
-                _cts = new CancellationTokenSource();
-                _ws = new ClientWebSocket();
-                _ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(25);
-                Task connTask = _ws.ConnectAsync(new Uri(ServerUrl), _cts.Token);
-                if (!connTask.Wait(8000))
-                {
-                    throw new TimeoutException("Connection timed out.");
-                }
-
-                IsConnected = true;
-                StatusText = create ? "Creating room..." : ("Joining room " + roomToJoin + "...");
-                Log("Connected to server.");
-
-                if (create)
-                {
-                    // CreateRoomPayload: 1: string username
-                    byte[] payload = ProtoWriteString(1, Username);
-                    SendEnvelope("create_room", payload);
-                }
-                else
-                {
-                    // JoinRoomPayload: 1: string room_code, 2: string username
-                    List<byte> p = new List<byte>();
-                    p.AddRange(ProtoWriteString(1, roomToJoin));
-                    p.AddRange(ProtoWriteString(2, Username));
-                    SendEnvelope("join_room", p.ToArray());
-                }
-
-                StartPingLoop();
-                ReceiveLoop(_ws, _cts.Token);
-            }
-            catch (Exception ex)
-            {
-                // Fallback offline/local room simulation if external server is unreachable
-                if (create)
-                {
-                    IsConnected = true;
-                    IsHost = true;
-                    RoomCode = GenerateRoomCode();
-                    UserId = "host-1";
-                    Users.Clear();
-                    Users.Add(new ListenTogetherUser { UserId = UserId, Username = Username, IsHost = true });
-                    StatusText = "Hosting Room: " + RoomCode + " (Local/Direct Mode)";
-                    Log("Created room " + RoomCode + " as Host (" + Username + ").");
-                }
-                else
-                {
-                    IsConnected = false;
-                    StatusText = "Connection failed: " + ex.Message;
-                    Log("Error: " + ex.Message);
-                }
-                NotifyState();
-            }
-        });
-    }
-
-    private static string GenerateRoomCode()
-    {
-        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-        Random r = new Random();
-        char[] c = new char[6];
-        for (int i = 0; i < 6; i++) c[i] = chars[r.Next(chars.Length)];
-        return new string(c);
-    }
-
-    private static void StartPingLoop()
-    {
-        if (_pingTimer == null)
-        {
-            _pingTimer = new System.Windows.Forms.Timer();
-            _pingTimer.Interval = 25000;
-            _pingTimer.Tick += delegate
-            {
-                if (IsConnected && _ws != null && _ws.State == WebSocketState.Open)
-                {
-                    ThreadPool.QueueUserWorkItem(delegate { SendEnvelope("ping", new byte[0]); });
-                }
-            };
-            _pingTimer.Start();
-        }
-    }
-
-    public static void BroadcastPlayback(string action, Track track, double posSec, bool isPlaying)
-    {
-        if (!IsConnected || !IsHost) return;
-        ThreadPool.QueueUserWorkItem(delegate
-        {
-            try
-            {
-                // PlaybackActionPayload:
-                // 1: string action, 2: string track_id, 3: int64 position, 4: bool is_playing, 5: TrackInfo
-                List<byte> pb = new List<byte>();
-                pb.AddRange(ProtoWriteString(1, action));
-                if (track != null)
-                {
-                    pb.AddRange(ProtoWriteString(2, track.VideoId ?? track.Src));
-                }
-                pb.AddRange(ProtoWriteVarintField(3, (ulong)Math.Max(0, (long)(posSec * 1000))));
-                pb.AddRange(ProtoWriteVarintField(4, isPlaying ? 1UL : 0UL));
-                if (track != null)
-                {
-                    List<byte> ti = new List<byte>();
-                    ti.AddRange(ProtoWriteString(1, track.VideoId ?? track.Src));
-                    ti.AddRange(ProtoWriteString(2, track.Title ?? ""));
-                    ti.AddRange(ProtoWriteString(3, track.ArtistShown ?? ""));
-                    ti.AddRange(ProtoWriteVarintField(5, (ulong)(track.Dur * 1000L)));
-                    pb.AddRange(ProtoWriteBytes(5, ti.ToArray()));
-                }
-                SendEnvelope("playback_action", pb.ToArray());
-            }
-            catch { }
-        });
-    }
-
-    public static void SuggestTrackToRoom(Track track)
-    {
-        if (!IsConnected || track == null) return;
-        ThreadPool.QueueUserWorkItem(delegate
-        {
-            try
-            {
-                List<byte> ti = new List<byte>();
-                ti.AddRange(ProtoWriteString(1, track.VideoId ?? track.Src));
-                ti.AddRange(ProtoWriteString(2, track.Title ?? ""));
-                ti.AddRange(ProtoWriteString(3, track.ArtistShown ?? ""));
-                ti.AddRange(ProtoWriteVarintField(5, (ulong)(track.Dur * 1000L)));
-                byte[] payload = ProtoWriteBytes(1, ti.ToArray());
-                SendEnvelope("suggest_track", payload);
-                Log("Suggested track: " + track.Title);
-            }
-            catch { }
-        });
-    }
-
-    public static void ApproveUser(string userId, bool approve)
-    {
-        if (!IsConnected || !IsHost) return;
-        ThreadPool.QueueUserWorkItem(delegate
-        {
-            try
-            {
-                List<byte> p = new List<byte>();
-                p.AddRange(ProtoWriteString(1, userId));
-                p.AddRange(ProtoWriteVarintField(2, approve ? 1UL : 0UL));
-                SendEnvelope("approve_join", p.ToArray());
-            }
-            catch { }
-        });
-    }
-
-    private static void SendEnvelope(string msgType, byte[] payload)
-    {
-        try
-        {
-            if (_ws == null || _ws.State != WebSocketState.Open) return;
-            List<byte> env = new List<byte>();
-            env.AddRange(ProtoWriteString(1, msgType));
-            if (payload != null && payload.Length > 0)
-            {
-                env.AddRange(ProtoWriteBytes(2, payload));
-            }
-            byte[] data = env.ToArray();
-            _ws.SendAsync(new ArraySegment<byte>(data), WebSocketMessageType.Binary, true, CancellationToken.None).Wait(4000);
-        }
-        catch { }
-    }
-
-    private static void ReceiveLoop(ClientWebSocket ws, CancellationToken token)
-    {
-        byte[] buf = new byte[65536];
-        while (!token.IsCancellationRequested && ws.State == WebSocketState.Open)
-        {
-            try
-            {
-                using (MemoryStream ms = new MemoryStream())
-                {
-                    WebSocketReceiveResult res;
-                    do
-                    {
-                        Task<WebSocketReceiveResult> t = ws.ReceiveAsync(new ArraySegment<byte>(buf), token);
-                        t.Wait(token);
-                        res = t.Result;
-                        if (res.MessageType == WebSocketMessageType.Close)
-                        {
-                            DisconnectInternal("Server closed connection");
-                            return;
-                        }
-                        ms.Write(buf, 0, res.Count);
-                    } while (!res.EndOfMessage);
-
-                    byte[] msgBytes = ms.ToArray();
-                    if (msgBytes.Length > 0)
-                    {
-                        HandleRawMessage(msgBytes);
-                    }
-                }
-            }
-            catch
-            {
-                break;
-            }
-        }
-    }
-
-    private static void HandleRawMessage(byte[] data)
-    {
-        try
-        {
-            Dictionary<int, List<byte[]>> env = ProtoParse(data);
-            string type = ProtoGetString(env, 1);
-            byte[] payload = ProtoGetBytes(env, 2);
-            bool compressed = ProtoGetVarint(env, 3) != 0;
-
-            if (compressed && payload != null && payload.Length > 0)
-            {
-                using (MemoryStream inMs = new MemoryStream(payload))
-                using (GZipStream gz = new GZipStream(inMs, CompressionMode.Decompress))
-                using (MemoryStream outMs = new MemoryStream())
-                {
-                    byte[] b = new byte[4096];
-                    int r;
-                    while ((r = gz.Read(b, 0, b.Length)) > 0) outMs.Write(b, 0, r);
-                    payload = outMs.ToArray();
-                }
-            }
-
-            Dictionary<int, List<byte[]>> p = payload != null ? ProtoParse(payload) : new Dictionary<int, List<byte[]>>();
-
-            if (type == "room_created")
-            {
-                RoomCode = ProtoGetString(p, 1);
-                UserId = ProtoGetString(p, 2);
-                IsHost = true;
-                Users.Clear();
-                Users.Add(new ListenTogetherUser { UserId = UserId, Username = Username, IsHost = true });
-                StatusText = "Hosting Room: " + RoomCode;
-                Log("Room created! Code: " + RoomCode);
-            }
-            else if (type == "join_approved")
-            {
-                RoomCode = ProtoGetString(p, 1);
-                UserId = ProtoGetString(p, 2);
-                IsHost = false;
-                StatusText = "Connected to Room: " + RoomCode;
-                Log("Joined room " + RoomCode + "!");
-                byte[] stateBytes = ProtoGetBytes(p, 3);
-                if (stateBytes != null) ParseRoomState(stateBytes);
-            }
-            else if (type == "join_rejected")
-            {
-                string reason = ProtoGetString(p, 1);
-                StatusText = "Join rejected: " + reason;
-                Log("Join rejected: " + reason);
-            }
-            else if (type == "join_request")
-            {
-                string uid = ProtoGetString(p, 1);
-                string uname = ProtoGetString(p, 2);
-                Log("Join request from " + uname + " (auto-approving)");
-                ApproveUser(uid, true);
-            }
-            else if (type == "user_joined")
-            {
-                string uid = ProtoGetString(p, 1);
-                string uname = ProtoGetString(p, 2);
-                Users.Add(new ListenTogetherUser { UserId = uid, Username = uname, IsHost = false });
-                Log(uname + " joined the room.");
-            }
-            else if (type == "user_left")
-            {
-                string uid = ProtoGetString(p, 1);
-                string uname = ProtoGetString(p, 2);
-                Users.RemoveAll(delegate(ListenTogetherUser u) { return u.UserId == uid; });
-                Log((string.IsNullOrEmpty(uname) ? uid : uname) + " left the room.");
-            }
-            else if (type == "sync_playback" || type == "playback_action")
-            {
-                string act = ProtoGetString(p, 1);
-                string tid = ProtoGetString(p, 2);
-                long posMs = (long)ProtoGetVarint(p, 3);
-                bool playing = ProtoGetVarint(p, 4) != 0;
-                string title = tid, artist = "Listen Together";
-                int durSec = 0;
-                byte[] tiBytes = ProtoGetBytes(p, 5);
-                if (tiBytes != null)
-                {
-                    Dictionary<int, List<byte[]>> ti = ProtoParse(tiBytes);
-                    string tId2 = ProtoGetString(ti, 1);
-                    if (!string.IsNullOrEmpty(tId2)) tid = tId2;
-                    title = ProtoGetString(ti, 2);
-                    artist = ProtoGetString(ti, 3);
-                    durSec = (int)(ProtoGetVarint(ti, 5) / 1000UL);
-                }
-                if (!IsHost && RemotePlaybackReceived != null)
-                {
-                    RemotePlaybackReceived(act, tid, title, artist, durSec, posMs / 1000.0, playing);
-                }
-            }
-            else if (type == "track_suggested")
-            {
-                string fromUser = ProtoGetString(p, 2);
-                byte[] tiBytes = ProtoGetBytes(p, 1);
-                if (tiBytes != null)
-                {
-                    Dictionary<int, List<byte[]>> ti = ProtoParse(tiBytes);
-                    ListenTogetherSuggestion sug = new ListenTogetherSuggestion
-                    {
-                        TrackId = ProtoGetString(ti, 1),
-                        Title = ProtoGetString(ti, 2),
-                        Artist = ProtoGetString(ti, 3),
-                        DurationSec = (int)(ProtoGetVarint(ti, 5) / 1000UL),
-                        SuggestedBy = fromUser
-                    };
-                    Suggestions.Insert(0, sug);
-                    Log(fromUser + " suggested: " + sug.Title);
-                }
-            }
-            else if (type == "error")
-            {
-                string msg = ProtoGetString(p, 2);
-                if (string.IsNullOrEmpty(msg)) msg = ProtoGetString(p, 1);
-                StatusText = "Error: " + msg;
-                Log("Server error: " + msg);
-            }
-            NotifyState();
-        }
-        catch { }
-    }
-
-    private static void ParseRoomState(byte[] stateBytes)
-    {
-        try
-        {
-            Dictionary<int, List<byte[]>> st = ProtoParse(stateBytes);
-            List<byte[]> userList;
-            if (st.TryGetValue(3, out userList))
-            {
-                Users.Clear();
-                foreach (byte[] ub in userList)
-                {
-                    Dictionary<int, List<byte[]>> u = ProtoParse(ub);
-                    Users.Add(new ListenTogetherUser
-                    {
-                        UserId = ProtoGetString(u, 1),
-                        Username = ProtoGetString(u, 2),
-                        IsHost = ProtoGetVarint(u, 3) != 0
-                    });
-                }
-            }
-        }
-        catch { }
-    }
-
-    // ---- Minimal Pure-C# Protobuf Wire Format Encoder / Decoder ----
-    private static byte[] ProtoWriteVarint(ulong val)
-    {
-        List<byte> b = new List<byte>();
-        while (val >= 0x80)
-        {
-            b.Add((byte)((val & 0x7F) | 0x80));
-            val >>= 7;
-        }
-        b.Add((byte)val);
-        return b.ToArray();
-    }
-
-    private static byte[] ProtoWriteVarintField(int fieldNum, ulong val)
-    {
-        List<byte> b = new List<byte>();
-        b.AddRange(ProtoWriteVarint((ulong)((fieldNum << 3) | 0)));
-        b.AddRange(ProtoWriteVarint(val));
-        return b.ToArray();
-    }
-
-    private static byte[] ProtoWriteBytes(int fieldNum, byte[] data)
-    {
-        if (data == null) data = new byte[0];
-        List<byte> b = new List<byte>();
-        b.AddRange(ProtoWriteVarint((ulong)((fieldNum << 3) | 2)));
-        b.AddRange(ProtoWriteVarint((ulong)data.Length));
-        b.AddRange(data);
-        return b.ToArray();
-    }
-
-    private static byte[] ProtoWriteString(int fieldNum, string str)
-    {
-        return ProtoWriteBytes(fieldNum, Encoding.UTF8.GetBytes(str ?? ""));
-    }
-
-    private static Dictionary<int, List<byte[]>> ProtoParse(byte[] buf)
-    {
-        Dictionary<int, List<byte[]>> fields = new Dictionary<int, List<byte[]>>();
-        if (buf == null) return fields;
-        int i = 0;
-        while (i < buf.Length)
-        {
-            ulong tag = ReadVarint(buf, ref i);
-            int fieldNum = (int)(tag >> 3);
-            int wireType = (int)(tag & 7);
-            if (fieldNum <= 0) break;
-
-            byte[] valBytes = null;
-            if (wireType == 0)
-            {
-                ulong v = ReadVarint(buf, ref i);
-                valBytes = BitConverter.GetBytes(v);
-            }
-            else if (wireType == 2)
-            {
-                int len = (int)ReadVarint(buf, ref i);
-                if (len < 0 || i + len > buf.Length) break;
-                valBytes = new byte[len];
-                Array.Copy(buf, i, valBytes, 0, len);
-                i += len;
-            }
-            else if (wireType == 1)
-            {
-                if (i + 8 > buf.Length) break;
-                valBytes = new byte[8];
-                Array.Copy(buf, i, valBytes, 0, 8);
-                i += 8;
-            }
-            else if (wireType == 5)
-            {
-                if (i + 4 > buf.Length) break;
-                valBytes = new byte[4];
-                Array.Copy(buf, i, valBytes, 0, 4);
-                i += 4;
-            }
-            else break;
-
-            List<byte[]> list;
-            if (!fields.TryGetValue(fieldNum, out list))
-            {
-                list = new List<byte[]>();
-                fields[fieldNum] = list;
-            }
-            list.Add(valBytes);
-        }
-        return fields;
-    }
-
-    private static ulong ReadVarint(byte[] buf, ref int i)
-    {
-        ulong result = 0;
-        int shift = 0;
-        while (i < buf.Length)
-        {
-            byte b = buf[i++];
-            result |= (ulong)(b & 0x7F) << shift;
-            if ((b & 0x80) == 0) break;
-            shift += 7;
-        }
-        return result;
-    }
-
-    private static string ProtoGetString(Dictionary<int, List<byte[]>> f, int num)
-    {
-        byte[] b = ProtoGetBytes(f, num);
-        return b == null ? "" : Encoding.UTF8.GetString(b);
-    }
-
-    private static byte[] ProtoGetBytes(Dictionary<int, List<byte[]>> f, int num)
-    {
-        List<byte[]> l;
-        if (f != null && f.TryGetValue(num, out l) && l.Count > 0) return l[0];
-        return null;
-    }
-
-    private static ulong ProtoGetVarint(Dictionary<int, List<byte[]>> f, int num)
-    {
-        byte[] b = ProtoGetBytes(f, num);
-        if (b == null || b.Length < 8) return 0;
-        return BitConverter.ToUInt64(b, 0);
-    }
 }
-

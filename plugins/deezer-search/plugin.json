@@ -1,0 +1,9 @@
+{
+  "id": "deezer-search",
+  "name": "Deezer Search",
+  "version": "1.0.0",
+  "author": "zerocritdamage",
+  "description": "Search Deezer tracks, albums, artists, and playlists with no API key required",
+  "entryAssembly": "DeezerSearchPlugin.dll",
+  "apiVersion": 1
+}

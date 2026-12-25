@@ -11,6 +11,24 @@ static class Taste
 {
     class E { public double W; public long Last; public string Disp; }
     public class StatEntry { public string Key; public int Count; public long Seconds; }
+    public class PeriodInsights
+    {
+        public int CombinedPlays;
+        public int RecordedPlays;
+        public int LongestStreakDays;
+        public DateTime StreakStartDate;
+        public DateTime StreakEndDate;
+        public int CalendarYear;
+        public byte[] YearDayStates;
+        public long LongestSessionSeconds;
+        public int LongestSessionPlays;
+        public DateTime LongestSessionDate;
+        public DateTime BiggestDayDate;
+        public int BiggestDayPlays;
+        public long BiggestDaySeconds;
+        public DateTime PeriodStartDate;
+        public DateTime PeriodEndDate;
+    }
     class PlayEvent { public long Ts; public string Src; public string Artists; public int Sec; }
 
     static readonly Dictionary<string, E> artists = new Dictionary<string, E>();
@@ -22,11 +40,12 @@ static class Taste
     static readonly object lk = new object();
     const double HalfLifeDays = 30.0;
     public static bool Enabled = true;
+    public static bool PauseListenHistory = false;
     public static volatile bool Dirty = false;
 
     static string FilePath()
     {
-        string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Metrolist");
+        string dir = Util.AppDataDir();
         Directory.CreateDirectory(dir);
         return Path.Combine(dir, "taste.txt");
     }
@@ -63,7 +82,7 @@ static class Taste
 
     public static void RecordStart(Track t)
     {
-        if (!Enabled || t == null || string.IsNullOrEmpty(t.Artist)) return;
+        if (!Enabled || PauseListenHistory || t == null || string.IsNullOrEmpty(t.Artist)) return;
         List<KeyValuePair<string, string>> parts = Track.SplitArtists(t.Artist, t.Artists, "");
         if (parts.Count == 0)
             parts.Add(new KeyValuePair<string, string>(t.Artist, ""));
@@ -77,7 +96,7 @@ static class Taste
 
     public static void Played(Track t, double listened, int dur)
     {
-        if (t == null) return;
+        if (!Enabled || PauseListenHistory || t == null) return;
         if (listened >= 5)
         {
             lock (lk)
@@ -151,21 +170,6 @@ static class Taste
         if (events.Count > 4000) events.RemoveRange(0, events.Count - 4000);
     }
 
-    public static void RecordTestEvent(string src, string artistsPipe, int sec, long ts)
-    {
-        if (string.IsNullOrEmpty(src)) return;
-        lock (lk)
-        {
-            int c;
-            songCounts.TryGetValue(src, out c);
-            songCounts[src] = c + 1;
-            TotalListenSeconds += Math.Max(0, sec);
-            TotalTracksPlayed++;
-            RecordEventLocked(src, artistsPipe ?? "", sec, ts > 0 ? ts : Now());
-            Dirty = true;
-        }
-    }
-
     public static List<KeyValuePair<string, int>> TopPlayedSources(int n)
     {
         lock (lk)
@@ -176,12 +180,17 @@ static class Taste
 
     public static List<StatEntry> SongStats(long sinceTs, int max, out int totalUnique)
     {
+        return SongStats(sinceTs, 0, max, out totalUnique);
+    }
+
+    public static List<StatEntry> SongStats(long sinceTs, long untilTs, int max, out int totalUnique)
+    {
         lock (lk)
         {
             Dictionary<string, StatEntry> map = new Dictionary<string, StatEntry>(StringComparer.OrdinalIgnoreCase);
             foreach (PlayEvent ev in events)
             {
-                if (ev.Ts < sinceTs || string.IsNullOrEmpty(ev.Src)) continue;
+                if (ev.Ts < sinceTs || (untilTs > 0 && ev.Ts > untilTs) || string.IsNullOrEmpty(ev.Src)) continue;
                 StatEntry se;
                 if (!map.TryGetValue(ev.Src, out se))
                 {
@@ -191,7 +200,7 @@ static class Taste
                 se.Count++;
                 se.Seconds += Math.Max(0, ev.Sec);
             }
-            if (sinceTs <= 0)
+            if (sinceTs <= 0 && untilTs <= 0)
             {
                 foreach (KeyValuePair<string, int> kv in songCounts)
                 {
@@ -217,14 +226,14 @@ static class Taste
         }
     }
 
-    public static List<StatEntry> ArtistStats(long sinceTs, int max, out int totalUnique)
+    public static List<StatEntry> ArtistStats(long sinceTs, long untilTs, int max, out int totalUnique)
     {
         lock (lk)
         {
             Dictionary<string, StatEntry> map = new Dictionary<string, StatEntry>(StringComparer.OrdinalIgnoreCase);
             foreach (PlayEvent ev in events)
             {
-                if (ev.Ts < sinceTs || string.IsNullOrEmpty(ev.Artists)) continue;
+                if (ev.Ts < sinceTs || (untilTs > 0 && ev.Ts > untilTs) || string.IsNullOrEmpty(ev.Artists)) continue;
                 string[] parts = ev.Artists.Split(new char[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
                 HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (string raw in parts)
@@ -271,6 +280,16 @@ static class Taste
         Add(terms, Key(q), 0.6, q.Trim());
     }
 
+    public static void ClearTerms()
+    {
+        lock (lk)
+        {
+            terms.Clear();
+            Dirty = true;
+        }
+        Save();
+    }
+
     public static void ArtistOpened(string name)
     {
         if (!Enabled) return;
@@ -280,14 +299,6 @@ static class Taste
     public static bool HasData
     {
         get { lock (lk) return artists.Values.Any(e => e.W > 0.5); }
-    }
-
-    public static List<string> TopArtists(int n)
-    {
-        long now = Now();
-        lock (lk)
-            return artists.Where(kv => Eff(kv.Value, now) >= 0.9)
-                .OrderByDescending(kv => Eff(kv.Value, now)).Take(n).Select(kv => kv.Key).ToList();
     }
 
     public static List<string> ArtistNames(int n)
@@ -336,6 +347,262 @@ static class Taste
             E e;
             return artists.TryGetValue(Key(artist), out e) ? Eff(e, now) : 0.0;
         }
+    }
+
+    public static int[] HourlyActivity(long sinceTs, long untilTs)
+    {
+        int[] hours = new int[24];
+        long now = Now();
+        long endTs = (untilTs > 0 && untilTs < now) ? untilTs : now;
+        DateTime epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        lock (lk)
+        {
+            for (int i = 0; i < events.Count; i++)
+            {
+                PlayEvent ev = events[i];
+                if (ev.Ts <= 0) continue;
+                if (sinceTs > 0 && ev.Ts < sinceTs) continue;
+                if (ev.Ts > endTs) continue;
+                int hr = epoch.AddSeconds(ev.Ts).ToLocalTime().Hour;
+                if (hr >= 0 && hr < 24) hours[hr]++;
+            }
+        }
+        return hours;
+    }
+
+    public static int[] DailyHeatmap(int days)
+    {
+        if (days <= 0) return new int[0];
+        int[] counts = new int[days];
+        DateTime today = DateTime.Today;
+        DateTime startDate = today.AddDays(-(days - 1));
+        DateTime epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        lock (lk)
+        {
+            for (int i = 0; i < events.Count; i++)
+            {
+                PlayEvent ev = events[i];
+                if (ev.Ts <= 0) continue;
+                DateTime d = epoch.AddSeconds(ev.Ts).ToLocalTime().Date;
+                int idx = (int)(d - startDate).TotalDays;
+                if (idx >= 0 && idx < days) counts[idx]++;
+            }
+        }
+        return counts;
+    }
+
+    public static int[] DailyCountsBetween(DateTime startDate, int totalDays)
+    {
+        if (totalDays <= 0) return new int[0];
+        DateTime start = startDate.Date;
+        DateTime today = DateTime.Today;
+        int[] counts = new int[totalDays];
+        for (int i = 0; i < totalDays; i++)
+        {
+            if (start.AddDays(i) > today) counts[i] = -1;
+        }
+        DateTime epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        lock (lk)
+        {
+            for (int i = 0; i < events.Count; i++)
+            {
+                PlayEvent ev = events[i];
+                if (ev.Ts <= 0) continue;
+                DateTime d = epoch.AddSeconds(ev.Ts).ToLocalTime().Date;
+                int idx = (int)(d - start).TotalDays;
+                if (idx >= 0 && idx < totalDays && counts[idx] >= 0) counts[idx]++;
+            }
+        }
+        return counts;
+    }
+
+    public static PeriodInsights ComputePeriodInsights(long sinceTs, long untilTs)
+    {
+        PeriodInsights ins = new PeriodInsights();
+        ins.YearDayStates = new byte[366];
+        DateTime epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        long nowTs = Now();
+        List<PlayEvent> filtered = new List<PlayEvent>();
+
+        lock (lk)
+        {
+            for (int i = 0; i < events.Count; i++)
+            {
+                PlayEvent ev = events[i];
+                if (ev.Ts <= 0) continue;
+                if (sinceTs > 0 && ev.Ts < sinceTs) continue;
+                if (untilTs > 0 && ev.Ts > untilTs) continue;
+                filtered.Add(ev);
+            }
+        }
+
+        if (filtered.Count > 1)
+        {
+            filtered.Sort(delegate(PlayEvent a, PlayEvent b)
+            {
+                return a.Ts.CompareTo(b.Ts);
+            });
+        }
+
+        ins.CombinedPlays = filtered.Count;
+        if (filtered.Count == 0)
+        {
+            ins.CalendarYear = sinceTs > 0 ? epoch.AddSeconds(sinceTs).ToLocalTime().Year : DateTime.Now.Year;
+            if (sinceTs > 0)
+            {
+                ins.PeriodStartDate = epoch.AddSeconds(sinceTs).ToLocalTime().Date;
+                long endTs = untilTs > 0 ? untilTs : nowTs;
+                ins.PeriodEndDate = epoch.AddSeconds(endTs).ToLocalTime().Date;
+            }
+            else
+            {
+                ins.PeriodStartDate = new DateTime(ins.CalendarYear, 1, 1);
+                ins.PeriodEndDate = new DateTime(ins.CalendarYear, 12, 31);
+            }
+            return ins;
+        }
+
+        Dictionary<DateTime, int> dayPlays = new Dictionary<DateTime, int>();
+        Dictionary<DateTime, long> daySecs = new Dictionary<DateTime, long>();
+
+        long curSessSec = 0;
+        int curSessPlays = 0;
+        DateTime curSessDate = DateTime.MinValue;
+        long prevTs = -1;
+
+        for (int i = 0; i < filtered.Count; i++)
+        {
+            PlayEvent ev = filtered[i];
+            if (ev.Sec > 0) ins.RecordedPlays++;
+            DateTime localDt = epoch.AddSeconds(ev.Ts).ToLocalTime();
+            DateTime d = localDt.Date;
+
+            int dp;
+            dayPlays.TryGetValue(d, out dp);
+            dayPlays[d] = dp + 1;
+
+            long ds;
+            daySecs.TryGetValue(d, out ds);
+            daySecs[d] = ds + Math.Max(0, ev.Sec);
+
+            long evSec = Math.Max(1, ev.Sec);
+            if (prevTs < 0 || (ev.Ts - prevTs) > 2700L)
+            {
+                if (curSessPlays > 0 && (curSessSec > ins.LongestSessionSeconds ||
+                    (curSessSec == ins.LongestSessionSeconds && curSessPlays > ins.LongestSessionPlays)))
+                {
+                    ins.LongestSessionSeconds = curSessSec;
+                    ins.LongestSessionPlays = curSessPlays;
+                    ins.LongestSessionDate = curSessDate;
+                }
+                curSessSec = evSec;
+                curSessPlays = 1;
+                curSessDate = d;
+            }
+            else
+            {
+                curSessSec += evSec;
+                curSessPlays++;
+            }
+            prevTs = ev.Ts;
+        }
+
+        if (curSessPlays > 0 && (curSessSec > ins.LongestSessionSeconds ||
+            (curSessSec == ins.LongestSessionSeconds && curSessPlays > ins.LongestSessionPlays)))
+        {
+            ins.LongestSessionSeconds = curSessSec;
+            ins.LongestSessionPlays = curSessPlays;
+            ins.LongestSessionDate = curSessDate;
+        }
+
+        List<DateTime> activeDates = new List<DateTime>(dayPlays.Keys);
+        activeDates.Sort();
+
+        for (int i = 0; i < activeDates.Count; i++)
+        {
+            DateTime d = activeDates[i];
+            int plays = dayPlays[d];
+            long secs = daySecs[d];
+            if (plays > ins.BiggestDayPlays ||
+                (plays == ins.BiggestDayPlays && (secs > ins.BiggestDaySeconds ||
+                (secs == ins.BiggestDaySeconds && d > ins.BiggestDayDate))))
+            {
+                ins.BiggestDayDate = d;
+                ins.BiggestDayPlays = plays;
+                ins.BiggestDaySeconds = secs;
+            }
+        }
+
+        int bestLen = 0;
+        DateTime bestStart = DateTime.MinValue;
+        DateTime bestEnd = DateTime.MinValue;
+        int runLen = 0;
+        DateTime runStart = DateTime.MinValue;
+        DateTime prevDate = DateTime.MinValue;
+
+        for (int i = 0; i < activeDates.Count; i++)
+        {
+            DateTime d = activeDates[i];
+            if (runLen == 0 || (d - prevDate).TotalDays > 1.5 || (d - prevDate).TotalDays < 0.5)
+            {
+                runLen = 1;
+                runStart = d;
+            }
+            else
+            {
+                runLen++;
+            }
+            prevDate = d;
+            if (runLen > bestLen || (runLen == bestLen && d > bestEnd))
+            {
+                bestLen = runLen;
+                bestStart = runStart;
+                bestEnd = d;
+            }
+        }
+
+        ins.LongestStreakDays = bestLen;
+        ins.StreakStartDate = bestStart;
+        ins.StreakEndDate = bestEnd;
+
+        DateTime firstLocal = epoch.AddSeconds(filtered[0].Ts).ToLocalTime().Date;
+        DateTime lastLocal = epoch.AddSeconds(filtered[filtered.Count - 1].Ts).ToLocalTime().Date;
+        ins.CalendarYear = (bestEnd != DateTime.MinValue) ? bestEnd.Year : lastLocal.Year;
+
+        for (int i = 0; i < activeDates.Count; i++)
+        {
+            DateTime d = activeDates[i];
+            if (d.Year != ins.CalendarYear) continue;
+            int idx = d.DayOfYear - 1;
+            if (idx >= 0 && idx < 366) ins.YearDayStates[idx] = 1;
+        }
+        if (bestStart != DateTime.MinValue && bestEnd != DateTime.MinValue)
+        {
+            DateTime cur = bestStart;
+            while (cur <= bestEnd)
+            {
+                if (cur.Year == ins.CalendarYear)
+                {
+                    int idx = cur.DayOfYear - 1;
+                    if (idx >= 0 && idx < 366) ins.YearDayStates[idx] = 2;
+                }
+                cur = cur.AddDays(1);
+            }
+        }
+
+        if (sinceTs > 0)
+        {
+            ins.PeriodStartDate = epoch.AddSeconds(sinceTs).ToLocalTime().Date;
+            long endTs = untilTs > 0 ? untilTs : nowTs;
+            ins.PeriodEndDate = epoch.AddSeconds(endTs).ToLocalTime().Date;
+        }
+        else
+        {
+            ins.PeriodStartDate = firstLocal;
+            ins.PeriodEndDate = DateTime.Today >= lastLocal ? DateTime.Today : lastLocal;
+        }
+
+        return ins;
     }
 
     public static void Clear()
