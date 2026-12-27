@@ -75,7 +75,6 @@ static class WebCache
         }
     }
 
-    static string C(string s) { return (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' '); }
 
     public static string SearchKey(string q) { return "s:" + (q ?? "").Trim().ToLowerInvariant(); }
     public static string ArtistKey(string idOrName, bool isId) { return (isId ? "a4:" : "an4:") + (idOrName ?? "").Trim().ToLowerInvariant(); }
@@ -169,17 +168,17 @@ static class WebCache
         try
         {
             StringBuilder sb = new StringBuilder();
-            sb.Append("H\t").Append(e.At.Ticks).Append('\t').Append(C(e.Token)).Append('\n');
+            sb.Append("H\t").Append(e.At.Ticks).Append('\t').Append(Util.SanitizeField(e.Token)).Append('\n');
             if (e.Info != null)
             {
-                sb.Append("A\t").Append(C(e.Info.Id)).Append('\t').Append(C(e.Info.Name)).Append('\t').Append(C(e.Info.Avatar)).Append('\t').Append(C(e.Info.Subs)).Append('\t').Append(e.Info.Verified ? "1" : "0").Append('\t').Append(C(e.Info.Audience)).Append('\t').Append(C(e.Info.Bio)).Append('\t').Append(C(e.Info.SongsMoreBrowseId)).Append('\t').Append(C(e.Info.SongsMoreParams)).Append('\t').Append(C(e.Info.Banner)).Append('\t').Append(C(e.Info.ViewCount)).Append('\t').Append(C(e.Info.RadioPlaylistId)).Append('\t').Append(C(e.Info.RadioVideoId)).Append('\n');
+                sb.Append("A\t").Append(Util.SanitizeField(e.Info.Id)).Append('\t').Append(Util.SanitizeField(e.Info.Name)).Append('\t').Append(Util.SanitizeField(e.Info.Avatar)).Append('\t').Append(Util.SanitizeField(e.Info.Subs)).Append('\t').Append(e.Info.Verified ? "1" : "0").Append('\t').Append(Util.SanitizeField(e.Info.Audience)).Append('\t').Append(Util.SanitizeField(e.Info.Bio)).Append('\t').Append(Util.SanitizeField(e.Info.SongsMoreBrowseId)).Append('\t').Append(Util.SanitizeField(e.Info.SongsMoreParams)).Append('\t').Append(Util.SanitizeField(e.Info.Banner)).Append('\t').Append(Util.SanitizeField(e.Info.ViewCount)).Append('\t').Append(Util.SanitizeField(e.Info.RadioPlaylistId)).Append('\t').Append(Util.SanitizeField(e.Info.RadioVideoId)).Append('\n');
                 foreach (DiscographyItem di in e.Info.Discography)
-                    sb.Append("D\t").Append(C(di.Title)).Append('\t').Append(C(di.Type)).Append('\t').Append(C(di.ThumbUrl)).Append('\t').Append(di.Year).Append('\t').Append(C(di.BrowseId)).Append('\t').Append(C(di.Artist)).Append('\t').Append(C(di.Section)).Append('\t').Append(C(di.MoreBrowseId)).Append('\t').Append(C(di.MoreParams)).Append('\n');
+                    sb.Append("D\t").Append(Util.SanitizeField(di.Title)).Append('\t').Append(Util.SanitizeField(di.Type)).Append('\t').Append(Util.SanitizeField(di.ThumbUrl)).Append('\t').Append(di.Year).Append('\t').Append(Util.SanitizeField(di.BrowseId)).Append('\t').Append(Util.SanitizeField(di.Artist)).Append('\t').Append(Util.SanitizeField(di.Section)).Append('\t').Append(Util.SanitizeField(di.MoreBrowseId)).Append('\t').Append(Util.SanitizeField(di.MoreParams)).Append('\n');
             }
             foreach (ChannelItem c in e.Chans)
-                sb.Append("C\t").Append(C(c.Id)).Append('\t').Append(C(c.Name)).Append('\t').Append(C(c.Avatar)).Append('\t').Append(C(c.Subs)).Append('\t').Append(c.Verified ? "1" : "0").Append('\n');
+                sb.Append("C\t").Append(Util.SanitizeField(c.Id)).Append('\t').Append(Util.SanitizeField(c.Name)).Append('\t').Append(Util.SanitizeField(c.Avatar)).Append('\t').Append(Util.SanitizeField(c.Subs)).Append('\t').Append(c.Verified ? "1" : "0").Append('\n');
             foreach (OnlineItem it in e.Items)
-                sb.Append("I\t").Append(C(it.Id)).Append('\t').Append(C(it.Title)).Append('\t').Append(C(it.Uploader)).Append('\t').Append(it.Dur).Append('\t').Append(C(it.ChannelId)).Append('\t').Append(C(it.Album)).Append('\t').Append(it.Year).Append('\n');
+                sb.Append("I\t").Append(Util.SanitizeField(it.Id)).Append('\t').Append(Util.SanitizeField(it.Title)).Append('\t').Append(Util.SanitizeField(it.Uploader)).Append('\t').Append(it.Dur).Append('\t').Append(Util.SanitizeField(it.ChannelId)).Append('\t').Append(Util.SanitizeField(it.Album)).Append('\t').Append(it.Year).Append('\n');
             File.WriteAllText(FileFor(key), sb.ToString(), Encoding.UTF8);
             Trim();
         }

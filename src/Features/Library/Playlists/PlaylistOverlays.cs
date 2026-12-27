@@ -10,13 +10,22 @@ using System.Windows.Forms;
 
 class NewPlaylistMenuOverlay : SheetOverlayBase
 {
+    public sealed class MenuOption
+    {
+        public string Label;
+        public Action OnClick;
+    }
+
     public Action OnCreatePlaylist;
     public Action OnImportPlaylist;
     public Action OnAddLocalFolder;
 
-    Rectangle cardRect, rowCreateRect, rowImportRect, rowFolderRect;
+    readonly List<MenuOption> items = new List<MenuOption>();
+    Rectangle[] rowRects = new Rectangle[0];
+    Rectangle cardRect;
     Rectangle anchorRect;
     int hoverIdx = -1;
+    int itemsGen = 0;
 
     public NewPlaylistMenuOverlay()
     {
@@ -24,6 +33,26 @@ class NewPlaylistMenuOverlay : SheetOverlayBase
 
     public void ShowMenu(Control host, Rectangle fabBounds)
     {
+        List<MenuOption> defaults = new List<MenuOption>
+        {
+            new MenuOption { Label = "Create playlist", OnClick = OnCreatePlaylist },
+            new MenuOption { Label = "Import playlist", OnClick = OnImportPlaylist },
+            new MenuOption { Label = "Add local folder", OnClick = OnAddLocalFolder }
+        };
+        ShowMenu(host, fabBounds, defaults);
+    }
+
+    public void ShowMenu(Control host, Rectangle fabBounds, IList<MenuOption> options)
+    {
+        items.Clear();
+        if (options != null)
+        {
+            for (int i = 0; i < options.Count; i++)
+            {
+                if (options[i] != null) items.Add(options[i]);
+            }
+        }
+        itemsGen++;
         anchorRect = fabBounds;
         CaptureHostBackdrop(host);
         ComputeRects();
@@ -55,10 +84,27 @@ class NewPlaylistMenuOverlay : SheetOverlayBase
 
     void ComputeRects(int yOff)
     {
-        int cardW = Dimensions.Dp(184);
-        int rowH = Dimensions.Dp(44);
+        int count = Math.Max(1, items.Count);
+        if (rowRects == null || rowRects.Length != items.Count)
+            rowRects = new Rectangle[items.Count];
+
+        int maxTextW = 0;
+        for (int i = 0; i < items.Count; i++)
+        {
+            int w = (int)Math.Ceiling(Txt.MeasureExact(items[i].Label ?? "", Theme.BodyMed));
+            if (w > maxTextW) maxTextW = w;
+        }
+        maxTextW += Dimensions.Dp(2);
+
+        int outerPadX = Dimensions.Dp(6);
+        int textInsetX = Dimensions.Dp(14);
+        int minCardW = Dimensions.Dp(132);
+        int maxCardW = Math.Max(minCardW, Width - Dimensions.Dp(24));
+        int cardW = Math.Max(minCardW, Math.Min(maxCardW, maxTextW + (outerPadX + textInsetX) * 2));
+
+        int rowH = Dimensions.Dp(42);
         int padY = Dimensions.Dp(8);
-        int cardH = rowH * 3 + padY * 2;
+        int cardH = rowH * count + padY * 2;
         int x = anchorRect.Width > 0
             ? Math.Max(Dimensions.Dp(12), Math.Min(Width - cardW - Dimensions.Dp(12), anchorRect.Right - cardW))
             : Math.Max(Dimensions.Dp(12), Width - cardW - Dimensions.Dp(16));
@@ -66,9 +112,8 @@ class NewPlaylistMenuOverlay : SheetOverlayBase
             ? Math.Max(Dimensions.Dp(12), anchorRect.Top - cardH - Dimensions.Dp(8))
             : Math.Max(Dimensions.Dp(12), Height - cardH - Dimensions.Dp(90))) + yOff;
         cardRect = new Rectangle(x, y, cardW, cardH);
-        rowCreateRect = new Rectangle(x + 4, y + padY, cardW - 8, rowH);
-        rowImportRect = new Rectangle(x + 4, y + padY + rowH, cardW - 8, rowH);
-        rowFolderRect = new Rectangle(x + 4, y + padY + rowH * 2, cardW - 8, rowH);
+        for (int i = 0; i < items.Count; i++)
+            rowRects[i] = new Rectangle(x + outerPadX, y + padY + rowH * i, cardW - outerPadX * 2, rowH);
     }
 
     protected override void OnResize(EventArgs e)
@@ -80,8 +125,11 @@ class NewPlaylistMenuOverlay : SheetOverlayBase
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (closing) return;
-        int next = rowCreateRect.Contains(e.Location) ? 0
-                 : (rowImportRect.Contains(e.Location) ? 1 : (rowFolderRect.Contains(e.Location) ? 2 : -1));
+        int next = -1;
+        for (int i = 0; i < rowRects.Length; i++)
+        {
+            if (rowRects[i].Contains(e.Location)) { next = i; break; }
+        }
         Cursor = next >= 0 ? AppCursors.Hand : AppCursors.Default;
         if (next != hoverIdx) { hoverIdx = next; Invalidate(); }
         base.OnMouseMove(e);
@@ -90,23 +138,15 @@ class NewPlaylistMenuOverlay : SheetOverlayBase
     protected override void OnMouseDown(MouseEventArgs e)
     {
         if (e.Button != MouseButtons.Left || closing) return;
-        if (rowCreateRect.Contains(e.Location))
+        for (int i = 0; i < rowRects.Length; i++)
         {
-            CloseOverlay(true);
-            if (OnCreatePlaylist != null) OnCreatePlaylist();
-            return;
-        }
-        if (rowImportRect.Contains(e.Location))
-        {
-            CloseOverlay(true);
-            if (OnImportPlaylist != null) OnImportPlaylist();
-            return;
-        }
-        if (rowFolderRect.Contains(e.Location))
-        {
-            CloseOverlay(true);
-            if (OnAddLocalFolder != null) OnAddLocalFolder();
-            return;
+            if (rowRects[i].Contains(e.Location))
+            {
+                Action act = items[i].OnClick;
+                CloseOverlay(true);
+                if (act != null) act();
+                return;
+            }
         }
         CloseOverlay(false);
     }
@@ -126,6 +166,7 @@ class NewPlaylistMenuOverlay : SheetOverlayBase
         sheetOpacity = t;
         contentSig = string.Concat(
             settledBounds.Width.ToString(), "x", settledBounds.Height.ToString(), "|",
+            itemsGen.ToString(), "|",
             Dimensions.ScaleVersion.ToString(), "|",
             Theme.SurfaceContainerHigh.ToArgb().ToString(), "|", Theme.Accent.ToArgb().ToString(), "|",
             Theme.Text.ToArgb().ToString(), "|", Theme.LightMode ? "1" : "0", "|",
@@ -166,9 +207,8 @@ class NewPlaylistMenuOverlay : SheetOverlayBase
         using (GraphicsPath gp = Gfx.RoundF(rf, rad))
             g.DrawPath(bd, gp);
 
-        DrawMenuRow(g, rowCreateRect, "Create playlist", hoverIdx == 0);
-        DrawMenuRow(g, rowImportRect, "Import playlist", hoverIdx == 1);
-        DrawMenuRow(g, rowFolderRect, "Add local folder", hoverIdx == 2);
+        for (int i = 0; i < items.Count && i < rowRects.Length; i++)
+            DrawMenuRow(g, rowRects[i], items[i].Label ?? "", hoverIdx == i);
     }
 
     static void DrawMenuRow(Graphics g, Rectangle r, string text, bool hot)
@@ -176,10 +216,10 @@ class NewPlaylistMenuOverlay : SheetOverlayBase
         if (hot)
         {
             using (SolidBrush hb = new SolidBrush(Color.FromArgb(24, Theme.Text)))
-                Gfx.FillRoundF(g, new RectangleF(r.X + 4, r.Y + 2, r.Width - 8, r.Height - 4), Dimensions.DpF(12f), hb);
+                Gfx.FillRoundF(g, new RectangleF(r.X, r.Y + Dimensions.DpF(2f), r.Width, r.Height - Dimensions.DpF(4f)), Dimensions.DpF(12f), hb);
         }
         Txt.Draw(g, text, Theme.BodyMed, hot ? Theme.Accent : Theme.Text,
-            new RectangleF(r.X + Dimensions.Dp(18), r.Y, r.Width - Dimensions.Dp(26), r.Height), 0);
+            new RectangleF(r.X + Dimensions.Dp(14), r.Y, Math.Max(1, r.Width - Dimensions.Dp(28)), r.Height), 0);
     }
 }
 
@@ -362,20 +402,10 @@ class CreatePlaylistOverlay : SheetOverlayBase
         }
 
         bool canCreate = !string.IsNullOrWhiteSpace(tbInput.Text);
-        if (hoverBtn == 0)
-        {
-            using (SolidBrush hb = new SolidBrush(Color.FromArgb(24, Theme.Accent)))
-                Gfx.FillRoundF(g, new RectangleF(cancelRect.X, cancelRect.Y, cancelRect.Width, cancelRect.Height), cancelRect.Height * 0.5f, hb);
-        }
-        Txt.Draw(g, "Cancel", Theme.BodyBold, Theme.Accent, cancelRect, 1);
-
-        if (canCreate && hoverBtn == 1)
-        {
-            using (SolidBrush hb = new SolidBrush(Color.FromArgb(24, Theme.Accent)))
-                Gfx.FillRoundF(g, new RectangleF(createRect.X, createRect.Y, createRect.Width, createRect.Height), createRect.Height * 0.5f, hb);
-        }
-        Color createCol = canCreate ? Theme.Accent : Color.FromArgb(120, Theme.Muted);
-        Txt.Draw(g, "Create playlist", Theme.BodyBold, createCol, createRect, 1);
+        M3Buttons.DrawButton(g, cancelRect, "Cancel", Theme.BodyBold, null, false,
+            M3ButtonStyle.Text, hoverBtn == 0 ? 1f : 0f, 0f, true);
+        M3Buttons.DrawButton(g, createRect, "Create playlist", Theme.BodyBold, null, false,
+            M3ButtonStyle.Text, canCreate && hoverBtn == 1 ? 1f : 0f, 0f, canCreate);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -542,12 +572,8 @@ class EditCoverOverlay : SheetOverlayBase
                 new RectangleF(removeRect.X + Dimensions.Dp(12), removeRect.Y, removeRect.Width - Dimensions.Dp(24), removeRect.Height), 0);
         }
 
-        if (hoverBtn == 2)
-        {
-            using (SolidBrush hb = new SolidBrush(Color.FromArgb(24, Theme.Accent)))
-                Gfx.FillRoundF(g, new RectangleF(closeRect.X, closeRect.Y, closeRect.Width, closeRect.Height), closeRect.Height * 0.5f, hb);
-        }
-        Txt.Draw(g, "Close", Theme.BodyBold, Theme.Accent, closeRect, 1);
+        M3Buttons.DrawButton(g, closeRect, "Close", Theme.BodyBold, null, false,
+            M3ButtonStyle.Text, hoverBtn == 2 ? 1f : 0f, 0f, true);
     }
 
     protected override void OnPaint(PaintEventArgs e)

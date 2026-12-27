@@ -408,15 +408,53 @@ partial class AppWindow
                 TrimTransientMemoryForBackground();
         };
 
-        DragEnter += delegate(object s, DragEventArgs e)
+        DragEventHandler onDragEnter = null;
+        EventHandler onDragLeave = null;
+        DragEventHandler onDragDrop = null;
+
+        onDragEnter = delegate(object s, DragEventArgs e)
         {
-            e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+            if (e.Data != null && e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                e.Effect = DragDropEffects.Copy;
+                ShowFileDropHintOverlay(onDragEnter, onDragLeave, onDragDrop);
+            }
+            else
+            {
+                e.Effect = DragDropEffects.None;
+            }
         };
-        DragDrop += delegate(object s, DragEventArgs e)
+        onDragLeave = delegate
         {
-            string[] paths = e.Data.GetData(DataFormats.FileDrop) as string[];
-            if (paths != null) OpenPaths(paths, true);
+            if (IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    if (IsDisposed || fileDropOverlay == null || !fileDropOverlay.Visible) return;
+                    Point clientPt = PointToClient(Cursor.Position);
+                    if (!ClientRectangle.Contains(clientPt))
+                        fileDropOverlay.HideDropHint(false);
+                }));
+            }
+            catch { }
         };
+        onDragDrop = delegate(object s, DragEventArgs e)
+        {
+            if (fileDropOverlay != null) fileDropOverlay.HideDropHint(true);
+            string[] paths = e.Data != null ? (e.Data.GetData(DataFormats.FileDrop) as string[]) : null;
+            if (paths != null) HandleDroppedPaths(paths);
+        };
+        DragEnter += onDragEnter;
+        DragLeave += onDragLeave;
+        DragDrop += onDragDrop;
+        if (list != null)
+        {
+            list.AllowDrop = true;
+            list.DragEnter += onDragEnter;
+            list.DragLeave += onDragLeave;
+            list.DragDrop += onDragDrop;
+        }
         LocationChanged += delegate
         {
             if (cornerResizeGrip != null && !cornerResizeGrip.IsDisposed)
@@ -697,5 +735,48 @@ partial class AppWindow
             Array.Copy(args, startupArgs, args.Length);
             Shown += delegate { HandleLaunchArgs(startupArgs); };
         }
+    }
+
+    void ShowFileDropHintOverlay(DragEventHandler onDragEnter, EventHandler onDragLeave, DragEventHandler onDragDrop)
+    {
+        if (fileDropOverlay == null || fileDropOverlay.IsDisposed)
+        {
+            fileDropOverlay = new FileDropOverlay();
+            fileDropOverlay.DragEnter += onDragEnter;
+            fileDropOverlay.DragLeave += onDragLeave;
+            fileDropOverlay.DragDrop += onDragDrop;
+            Controls.Add(fileDropOverlay);
+        }
+
+        IK icon;
+        string title;
+        string sub;
+        if (view == ViewKind.Collection && colPlaylist != null)
+        {
+            icon = IK.PlaylistAdd;
+            title = "Drop to add to \"" + colPlaylist.Name + "\"";
+            sub = "Drop folders or audio files (MP3, FLAC, M4A, Opus, WebM)";
+        }
+        else if (view == ViewKind.Collection && string.Equals(colKey, "uploaded", StringComparison.OrdinalIgnoreCase))
+        {
+            icon = IK.CloudUpload;
+            title = "Drop music to add offline";
+            sub = "Folders and audio files will be added to Uploaded";
+        }
+        else if (view == ViewKind.Playlists)
+        {
+            icon = IK.CloudUpload;
+            title = "Drop folder to create playlist";
+            sub = "Folders become named playlists \u2022 Or drop audio files to add";
+        }
+        else
+        {
+            icon = IK.Note;
+            title = "Drop audio files to play";
+            sub = "Drop a folder in Library to auto-create a playlist";
+        }
+
+        fileDropOverlay.SetBounds(0, 0, ClientSize.Width, ClientSize.Height);
+        fileDropOverlay.ShowDropHint(this, icon, title, sub);
     }
 }

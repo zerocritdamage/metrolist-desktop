@@ -86,7 +86,8 @@ partial class TrackList
         if (!Theme.DrawCustomBgForControl(g, this, Theme.Bg))
             g.Clear(Theme.Bg);
         sawShimmer = false;
-        frameMouse = (mouseIn && !IsScrolling) ? lastMouse : new Point(-9999, -9999);
+        Point fabMouse = (mouseIn && !IsScrolling) ? lastMouse : new Point(-9999, -9999);
+        frameMouse = IsPointOverActiveFab(fabMouse) ? new Point(-9999, -9999) : fabMouse;
 
         if (Rows.Count == 0)
         {
@@ -167,7 +168,15 @@ partial class TrackList
         }
 
         if (enterGs != null)
+        {
             g.Restore(enterGs);
+            int fadeA = Math.Max(0, Math.Min(255, (int)Math.Round(225f * (1f - enterAnim))));
+            if (fadeA > 0)
+            {
+                using (SolidBrush fadeB = new SolidBrush(Color.FromArgb(fadeA, Theme.Bg)))
+                    g.FillRectangle(fadeB, ClientRectangle);
+            }
+        }
 
         if (hasHero && confetti.Count > 0)
         {
@@ -186,7 +195,7 @@ partial class TrackList
         }
 
         // Floating Shuffle FAB + Recognition SmallFAB on Home only (HomeScreen.kt: FAB 56dp + SmallFAB 40dp)
-        Point mouse = frameMouse;
+        Point mouse = fabMouse;
         int fabBottomEdge = Math.Max(12, Height - bottomContentPad);
         M3ButtonColors fabColors = M3ButtonColors.ResolveFab(false);
         if (ShowShuffleFab)
@@ -256,16 +265,6 @@ partial class TrackList
         else
         {
             fabLibraryRect = Rectangle.Empty;
-        }
-
-        if (enterGs != null)
-        {
-            int fadeA = Math.Max(0, Math.Min(255, (int)Math.Round(225f * (1f - enterAnim))));
-            if (fadeA > 0)
-            {
-                using (SolidBrush fadeB = new SolidBrush(Color.FromArgb(fadeA, Theme.Bg)))
-                    g.FillRectangle(fadeB, ClientRectangle);
-            }
         }
 
         // Collapsible TopAppBar overlay on Artist Hero page (ArtistScreen.kt:586-639)

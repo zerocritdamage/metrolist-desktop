@@ -423,7 +423,7 @@ partial class TrackList
         if (r.IsLibraryToolbar) { DrawLibraryToolbarRow(g, r, i, y); return; }
         if (r.IsLibrarySearchSpacer)
         {
-            if (!paintingUnderlay && LibrarySearchSlotPainted != null) LibrarySearchSlotPainted(y);
+            if (!paintingUnderlay && !gpuSkipCookieDraw && LibrarySearchSlotPainted != null) LibrarySearchSlotPainted(y);
             if (paintingUnderlay || enterAnim < 0.999f || LibrarySearchExpand < 0.98f)
             {
                 float exp = Math.Max(0f, Math.Min(1f, LibrarySearchExpand));

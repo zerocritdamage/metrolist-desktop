@@ -252,7 +252,10 @@ partial class TrackList
         }
         else if (r.IsLibrarySearchSpacer)
         {
-            tKey = "sp" + ((int)Math.Round(LibrarySearchExpand * 100f)).ToString();
+            bool drawProxy = enterAnim < 0.999f || LibrarySearchExpand < 0.98f;
+            tKey = drawProxy
+                ? string.Concat("sp|", ((int)Math.Round(LibrarySearchExpand * 100f)).ToString(), "|", LibrarySearchText ?? "", "|", LibrarySearchHint ?? "")
+                : "sp|live";
         }
         else if (r.IsStatsHero)
         {
@@ -353,7 +356,8 @@ partial class TrackList
             if (Theme.HasCustomBg) Theme.DrawCustomBgGpu(gpuPresenter, this);
             else gpuPresenter.ClearTextureSlot(Direct2DPresenter.SlotBottomBar);
             sawShimmer = false;
-            frameMouse = (mouseIn && !IsScrolling) ? lastMouse : new Point(-9999, -9999);
+            Point fabMouse = (mouseIn && !IsScrolling) ? lastMouse : new Point(-9999, -9999);
+            frameMouse = IsPointOverActiveFab(fabMouse) ? new Point(-9999, -9999) : fabMouse;
             float enterOffY = (enterAnim < 0.999f) ? ((1f - enterAnim) * 14f) : 0f;
 
             bool hasHero = Rows.Count > 0 && Rows[0].Banner && Rows[0].Hero;
@@ -513,7 +517,14 @@ partial class TrackList
                 BeginInvoke(NearEnd);
             }
 
-            DrawGpuFabs(frameMouse);
+            if (enterAnim < 0.999f)
+            {
+                int fadeA = Math.Max(0, Math.Min(255, (int)Math.Round(225f * (1f - enterAnim))));
+                if (fadeA > 0)
+                    gpuPresenter.FillSolidRect(new RectangleF(0f, 0f, Width, Height), Color.FromArgb(fadeA, Theme.Bg));
+            }
+
+            DrawGpuFabs(fabMouse);
 
             if (hasHero) DrawGpuHeroTopBar(frameMouse);
             else
@@ -521,13 +532,6 @@ partial class TrackList
                 heroBackRect = Rectangle.Empty;
                 heroMoreRect = Rectangle.Empty;
                 heroUnblockRect = Rectangle.Empty;
-            }
-
-            if (enterAnim < 0.999f)
-            {
-                int fadeA = Math.Max(0, Math.Min(255, (int)Math.Round(225f * (1f - enterAnim))));
-                if (fadeA > 0)
-                    gpuPresenter.FillSolidRect(new RectangleF(0f, 0f, Width, Height), Color.FromArgb(fadeA, Theme.Bg));
             }
 
             if (sawShimmer != paintedShimmer)

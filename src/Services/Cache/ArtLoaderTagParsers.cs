@@ -23,13 +23,13 @@ static partial class ArtLoader
     static byte[] ParseId3Stream(Stream s)
     {
         byte[] h = new byte[10];
-        if (!ReadFully(s, h, 10)) return null;
+        if (!Util.ReadFully(s, h, 10)) return null;
         if (h[0] != 'I' || h[1] != 'D' || h[2] != '3') return null;
         int ver = h[3], flags = h[5];
         int size = SyncSafe(h, 6);
         if (size <= 0 || size > 24 * 1024 * 1024) return null;
         byte[] tag = new byte[size];
-        if (!ReadFully(s, tag, size)) return null;
+        if (!Util.ReadFully(s, tag, size)) return null;
         return ParseId3Body(tag, ver, flags);
     }
 
@@ -55,7 +55,7 @@ static partial class ArtLoader
         int size = tag.Length;
         int pos = 0;
         if ((flags & 0x40) != 0 && ver >= 3 && size > 4)
-            pos += ver == 4 ? SyncSafe(tag, 0) : BE32(tag, 0) + 4;
+            pos += ver == 4 ? SyncSafe(tag, 0) : (int)Util.ReadU32BE(tag, 0) + 4;
 
         byte[] fallback = null;
         if (ver == 2)
@@ -90,7 +90,7 @@ static partial class ArtLoader
             if (ver == 4)
             {
                 int ss = SyncSafe(tag, pos + 4);
-                int be = BE32(tag, pos + 4);
+                int be = (int)Util.ReadU32BE(tag, pos + 4);
                 if (ss > 0 && pos + 10 + ss <= size && (pos + 10 + ss == size || tag[pos + 10 + ss] == 0 || IsValidFrameId(tag, pos + 10 + ss)))
                     fsz = ss;
                 else if (be > 0 && pos + 10 + be <= size && (pos + 10 + be == size || tag[pos + 10 + be] == 0 || IsValidFrameId(tag, pos + 10 + be)))
@@ -100,7 +100,7 @@ static partial class ArtLoader
             }
             else
             {
-                fsz = BE32(tag, pos + 4);
+                fsz = (int)Util.ReadU32BE(tag, pos + 4);
             }
             int frameFlags1 = tag[pos + 9];
             int dp = pos + 10;
@@ -199,14 +199,14 @@ static partial class ArtLoader
         while (pos + 8 <= end)
         {
             fs.Position = pos;
-            if (!ReadFully(fs, hdr, 8)) break;
-            uint sz32 = (uint)BE32(hdr, 0);
+            if (!Util.ReadFully(fs, hdr, 8)) break;
+            uint sz32 = (uint)(int)Util.ReadU32BE(hdr, 0);
             string name = Encoding.ASCII.GetString(hdr, 4, 4);
             long boxSize;
             int hdrSize = 8;
             if (sz32 == 1)
             {
-                if (!ReadFully(fs, ext, 8)) break;
+                if (!Util.ReadFully(fs, ext, 8)) break;
                 boxSize = BE64(ext, 0);
                 hdrSize = 16;
             }
@@ -251,7 +251,7 @@ static partial class ArtLoader
                     {
                         fs.Position = dataS + 8;
                         byte[] img = new byte[(int)payLen];
-                        if (ReadFully(fs, img, img.Length)) return img;
+                        if (Util.ReadFully(fs, img, img.Length)) return img;
                     }
                 }
             }
@@ -262,7 +262,7 @@ static partial class ArtLoader
         {
             if (b[i] == 'c' && b[i + 1] == 'o' && b[i + 2] == 'v' && b[i + 3] == 'r')
             {
-                int dsz = BE32(b, i + 4);
+                int dsz = (int)Util.ReadU32BE(b, i + 4);
                 if (b[i + 8] == 'd' && b[i + 9] == 'a' && b[i + 10] == 't' && b[i + 11] == 'a' &&
                     dsz > 16 && (long)i + 4 + dsz <= b.Length)
                 {
@@ -279,19 +279,19 @@ static partial class ArtLoader
     {
         picType = 0;
         if (blk == null || blk.Length < 32) return null;
-        picType = BE32(blk, 0);
+        picType = (int)Util.ReadU32BE(blk, 0);
         int p = 4;
         if (p + 4 > blk.Length) return null;
-        int mimeLen = BE32(blk, p);
+        int mimeLen = (int)Util.ReadU32BE(blk, p);
         if (mimeLen < 0 || p + 4 + mimeLen > blk.Length) return null;
         p += 4 + mimeLen;
         if (p + 4 > blk.Length) return null;
-        int descLen = BE32(blk, p);
+        int descLen = (int)Util.ReadU32BE(blk, p);
         if (descLen < 0 || p + 4 + descLen > blk.Length) return null;
         p += 4 + descLen;
         p += 16; // width, height, depth, colours
         if (p + 4 > blk.Length) return null;
-        int dl = BE32(blk, p);
+        int dl = (int)Util.ReadU32BE(blk, p);
         p += 4;
         if (dl <= 0 || p + dl > blk.Length) return null;
         byte[] img = new byte[dl];
@@ -305,7 +305,7 @@ static partial class ArtLoader
         using (FileStream fs = File.OpenRead(path))
         {
             byte[] sig = new byte[4];
-            if (!ReadFully(fs, sig, 4) || sig[0] != 'f' || sig[1] != 'L' || sig[2] != 'a' || sig[3] != 'C') return null;
+            if (!Util.ReadFully(fs, sig, 4) || sig[0] != 'f' || sig[1] != 'L' || sig[2] != 'a' || sig[3] != 'C') return null;
             while (true)
             {
                 int hb = fs.ReadByte();
@@ -313,13 +313,13 @@ static partial class ArtLoader
                 bool last = (hb & 0x80) != 0;
                 int type = hb & 0x7F;
                 byte[] l = new byte[3];
-                if (!ReadFully(fs, l, 3)) break;
+                if (!Util.ReadFully(fs, l, 3)) break;
                 int len = (l[0] << 16) | (l[1] << 8) | l[2];
                 if (type == 6)
                 {
                     if (len <= 0 || len > 24 * 1024 * 1024) break;
                     byte[] blk = new byte[len];
-                    if (!ReadFully(fs, blk, len)) break;
+                    if (!Util.ReadFully(fs, blk, len)) break;
                     int pt;
                     byte[] img = ParseFlacPictureBlock(blk, out pt);
                     if (img != null && img.Length > 0)
@@ -346,18 +346,18 @@ static partial class ArtLoader
             byte[] pageHdr = new byte[27];
             for (int page = 0; page < 24; page++)
             {
-                if (!ReadFully(fs, pageHdr, 27)) break;
+                if (!Util.ReadFully(fs, pageHdr, 27)) break;
                 if (pageHdr[0] != 'O' || pageHdr[1] != 'g' || pageHdr[2] != 'g' || pageHdr[3] != 'S') break;
                 int segCount = pageHdr[26];
                 byte[] segs = new byte[segCount];
-                if (segCount > 0 && !ReadFully(fs, segs, segCount)) break;
+                if (segCount > 0 && !Util.ReadFully(fs, segs, segCount)) break;
                 for (int s = 0; s < segCount; s++)
                 {
                     int segLen = segs[s];
                     if (segLen > 0)
                     {
                         byte[] chunk = new byte[segLen];
-                        if (!ReadFully(fs, chunk, segLen)) return null;
+                        if (!Util.ReadFully(fs, chunk, segLen)) return null;
                         if (pkt.Length + chunk.Length <= 24 * 1024 * 1024)
                             pkt.Write(chunk, 0, chunk.Length);
                     }
@@ -442,13 +442,13 @@ static partial class ArtLoader
         using (FileStream fs = File.OpenRead(path))
         {
             byte[] riff = new byte[12];
-            if (!ReadFully(fs, riff, 12)) return null;
+            if (!Util.ReadFully(fs, riff, 12)) return null;
             if (Encoding.ASCII.GetString(riff, 0, 4) != "RIFF" || Encoding.ASCII.GetString(riff, 8, 4) != "WAVE") return null;
             long fLen = fs.Length;
             byte[] chHdr = new byte[8];
             while (fs.Position + 8 <= fLen)
             {
-                if (!ReadFully(fs, chHdr, 8)) break;
+                if (!Util.ReadFully(fs, chHdr, 8)) break;
                 string id = Encoding.ASCII.GetString(chHdr, 0, 4);
                 uint sz = (uint)LE32(chHdr, 4);
                 long dataStart = fs.Position;
@@ -457,7 +457,7 @@ static partial class ArtLoader
                     if (sz >= 10 && sz <= 24 * 1024 * 1024 && dataStart + sz <= fLen)
                     {
                         byte[] raw = new byte[(int)sz];
-                        if (ReadFully(fs, raw, raw.Length))
+                        if (Util.ReadFully(fs, raw, raw.Length))
                         {
                             byte[] img = ParseId3Bytes(raw);
                             if (img != null && img.Length > 0) return img;
@@ -480,7 +480,7 @@ static partial class ArtLoader
             int cap = (int)Math.Min(fs.Length, 4L * 1024 * 1024);
             if (cap < 64) return null;
             buf = new byte[cap];
-            if (!ReadFully(fs, buf, cap)) return null;
+            if (!Util.ReadFully(fs, buf, cap)) return null;
         }
         // Check ASF Header Object GUID: 30 26 B2 75 8E 66 CF 11 A6 D9 00 AA 00 62 CE 6C
         if (buf[0] != 0x30 || buf[1] != 0x26 || buf[2] != 0xB2 || buf[3] != 0x75) return null;

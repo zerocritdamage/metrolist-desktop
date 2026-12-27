@@ -683,17 +683,20 @@ static partial class WrappedCardRenderer
 
             if (snap != null)
             {
-                if (idx == 0) RenderIntroSlide(g, dst, inner, pad, s, snap, pal, animSec);
-                else if (idx == 1) RenderTimeSlide(g, dst, inner, pad, s, snap, pal, animSec);
-                else if (idx == 2) RenderPeakHourSlide(g, dst, inner, pad, s, snap, pal, animSec);
-                else if (idx == 3) RenderTopSongSlide(g, dst, inner, pad, s, snap, pal, animSec);
-                else if (idx == 4) RenderStreakSlide(g, dst, inner, pad, s, snap, pal, animSec);
-                else if (idx == 5) RenderTopArtistSlide(g, dst, inner, pad, s, snap, pal, animSec);
-                else if (idx == 6) RenderArtistMixSlide(g, dst, inner, pad, s, snap, pal, animSec);
-                else if (idx == 7) RenderBiggestDaySlide(g, dst, inner, pad, s, snap, pal, animSec);
-                else if (idx == 8) RenderTopAlbumSlide(g, dst, inner, pad, s, snap, pal, animSec);
-                else if (idx == 9) RenderListeningAgeSlide(g, dst, inner, pad, s, snap, pal, animSec);
-                else RenderSummarySlide(g, dst, inner, pad, s, snap, pal, bottomInset <= 1f, animSec);
+                switch (idx)
+                {
+                    case 0: RenderIntroSlide(g, dst, inner, pad, s, snap, pal, animSec); break;
+                    case 1: RenderTimeSlide(g, dst, inner, pad, s, snap, pal, animSec); break;
+                    case 2: RenderPeakHourSlide(g, dst, inner, pad, s, snap, pal, animSec); break;
+                    case 3: RenderTopSongSlide(g, dst, inner, pad, s, snap, pal, animSec); break;
+                    case 4: RenderStreakSlide(g, dst, inner, pad, s, snap, pal, animSec); break;
+                    case 5: RenderTopArtistSlide(g, dst, inner, pad, s, snap, pal, animSec); break;
+                    case 6: RenderArtistMixSlide(g, dst, inner, pad, s, snap, pal, animSec); break;
+                    case 7: RenderBiggestDaySlide(g, dst, inner, pad, s, snap, pal, animSec); break;
+                    case 8: RenderTopAlbumSlide(g, dst, inner, pad, s, snap, pal, animSec); break;
+                    case 9: RenderListeningAgeSlide(g, dst, inner, pad, s, snap, pal, animSec); break;
+                    default: RenderSummarySlide(g, dst, inner, pad, s, snap, pal, bottomInset <= 1f, animSec); break;
+                }
             }
         }
         g.Restore(st);

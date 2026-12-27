@@ -148,12 +148,26 @@ partial class TrackList
         }
         if (overLibFab)
         {
+            if (lastSubHoverRow != -1)
+            {
+                int prevSubRow = lastSubHoverRow;
+                lastSubHoverRow = -1;
+                lastSubHoverItem = -1;
+                if (prevSubRow >= 0 && prevSubRow < Rows.Count) InvalidateRowBounds(prevSubRow);
+            }
             Cursor = AppCursors.Hand;
             SetHover(-1);
             return;
         }
         if ((ShowShuffleFab && fabShuffleRect.Contains(p)) || (ShowRecognitionFab && fabRecognitionRect.Contains(p)))
         {
+            if (lastSubHoverRow != -1)
+            {
+                int prevSubRow = lastSubHoverRow;
+                lastSubHoverRow = -1;
+                lastSubHoverItem = -1;
+                if (prevSubRow >= 0 && prevSubRow < Rows.Count) InvalidateRowBounds(prevSubRow);
+            }
             Cursor = AppCursors.Hand;
             SetHover(-1);
             if (!fabShuffleRect.IsEmpty) Invalidate(fabShuffleRect);
@@ -818,6 +832,7 @@ partial class TrackList
             Row item = Rows[dragReorderRow];
             Rows.RemoveAt(dragReorderRow);
             Rows.Insert(targetRow, item);
+            artistHitCache.Clear();
             RecalcTops();
             dragReorderRow = targetRow;
             dragReorderMoved = true;

@@ -228,22 +228,13 @@ sealed class WhatsNewSheetOverlay : SheetOverlayBase
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         RectangleF sheetRf = new RectangleF(sr.X, sr.Y, sr.Width, sr.Height);
-        M3BottomSheets.DrawSheetContainer(g, sheetRf, true);
-
-        float handleW = M3BottomSheets.DragHandleWidthPx;
-        float handleH = M3BottomSheets.DragHandleHeightPx;
-        RectangleF handleRf = new RectangleF(
-            sheetRf.X + (sheetRf.Width - handleW) * 0.5f,
-            sheetRf.Y + Dimensions.DpF(12f),
-            handleW, handleH);
-        using (SolidBrush hb = new SolidBrush(Color.FromArgb(165, Theme.Accent)))
-            Gfx.FillRoundF(g, handleRf, handleH * 0.5f, hb);
+        M3BottomSheets.DrawSheet(g, sheetRf, true, true);
 
         int padX = Dimensions.Dp(20);
         float innerW = Math.Max(100f, sr.Width - padX * 2);
         string title = "What's new in Metrolist " + versionDisplay;
         Font titleFont = Theme.PxFont("Segoe UI Semibold", 16.5f, FontStyle.Bold);
-        float titleY = handleRf.Bottom + Dimensions.DpF(14f);
+        float titleY = sheetRf.Y + Dimensions.DpF(12f) + M3BottomSheets.DragHandleHeightPx + Dimensions.DpF(14f);
         float titleH = Math.Max(Dimensions.DpF(26f), titleFont.GetHeight(g) * 1.15f);
         Txt.Draw(g, title, titleFont, Theme.Text, new RectangleF(sr.X + padX, titleY, innerW, titleH), 0);
 

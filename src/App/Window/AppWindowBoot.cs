@@ -155,7 +155,7 @@ partial class AppWindow
             try { Gfx.WarmUpBootPipelines(); } catch { }
         });
         SyncDiscordPresence();
-        ScanAsync();
+        ScanAsync(false);
         for (int i = 0; i < library.Count; i++) if (!library[i].Meta) metaQueue.Enqueue(library[i]);
         if (metaQueue.Count > 0) metaTimer.Start();
 

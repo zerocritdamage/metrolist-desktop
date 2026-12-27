@@ -221,11 +221,17 @@ partial class AppWindow
         }
         else
         {
+            string closingText = librarySearchBox != null ? (librarySearchBox.Query ?? "") : (librarySearchQuery ?? "");
             librarySearchQuery = "";
+            if (librarySearchOpen && list != null)
+            {
+                list.LibrarySearchText = closingText;
+                if (list.LibrarySearchExpand > 0.975f) list.LibrarySearchExpand = 0.975f;
+            }
             if (librarySearchBox != null)
             {
-                librarySearchBox.SetQueryQuiet("");
                 librarySearchBox.Visible = false;
+                librarySearchBox.SetQueryQuiet("");
             }
             if (!librarySearchOpen) return;
             if (list != null)
@@ -233,6 +239,7 @@ partial class AppWindow
                 list.AnimateLibrarySearchExpand(false, delegate
                 {
                     librarySearchOpen = false;
+                    if (list != null) list.LibrarySearchText = "";
                     RefreshList(false);
                     LayoutAll();
                 });
@@ -291,12 +298,16 @@ partial class AppWindow
             clearQuery();
             if (librarySearchBox != null)
             {
-                librarySearchBox.SetQueryQuiet("");
                 librarySearchBox.Visible = false;
+                librarySearchBox.SetQueryQuiet("");
             }
             if (!isStillOpen()) return;
             setOpen(false);
-            if (list != null) list.LibrarySearchExpand = 1f;
+            if (list != null)
+            {
+                list.LibrarySearchText = "";
+                list.LibrarySearchExpand = 1f;
+            }
             RefreshList(false);
             LayoutAll();
         }
@@ -569,6 +580,12 @@ partial class AppWindow
         Track t;
         if (onlineAll.TryGetValue(key, out t) && t != null) return t;
         if (byPath.TryGetValue(key, out t) && t != null) return t;
+        if (!key.StartsWith("yt:", StringComparison.OrdinalIgnoreCase) && File.Exists(key) && IsAudio(key))
+        {
+            Track lt = RegisterLocalAudioFile(key, true);
+            if (lt != null && metaQueue.Count > 0) metaTimer.Start();
+            return lt;
+        }
         return null;
     }
 

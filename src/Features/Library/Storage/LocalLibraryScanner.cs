@@ -37,13 +37,15 @@ partial class AppWindow
         }
     }
 
+    const string AudioFileDialogFilter = "Audio files (*.mp3;*.m4a;*.m4b;*.aac;*.wma;*.wav;*.flac;*.ogg;*.opus;*.webm;*.weba;*.mka;*.aiff;*.aif)|*.mp3;*.m4a;*.m4b;*.aac;*.wma;*.wav;*.flac;*.ogg;*.opus;*.webm;*.weba;*.mka;*.aiff;*.aif|All files (*.*)|*.*";
+
     void AddAudioFilesDialog()
     {
         using (OpenFileDialog ofd = new OpenFileDialog())
         {
             ofd.Title = "Select Offline Audio Files";
             ofd.Multiselect = true;
-            ofd.Filter = "Audio files (*.mp3;*.m4a;*.aac;*.wma;*.wav;*.flac;*.ogg;*.opus)|*.mp3;*.m4a;*.aac;*.wma;*.wav;*.flac;*.ogg;*.opus|All files (*.*)|*.*";
+            ofd.Filter = AudioFileDialogFilter;
             if (ofd.ShowDialog(this) != DialogResult.OK || ofd.FileNames == null || ofd.FileNames.Length == 0) return;
             OpenPaths(ofd.FileNames, false);
             SaveCache();
@@ -52,6 +54,63 @@ partial class AppWindow
             RefreshList(true);
             if (undoSnackbar != null)
                 undoSnackbar.ShowMessage("Added " + ofd.FileNames.Length + " offline audio file(s)", null, 3500);
+        }
+    }
+
+    void AddLocalFilesToPlaylistDialog(Playlist targetPl)
+    {
+        if (targetPl == null) return;
+        using (OpenFileDialog ofd = new OpenFileDialog())
+        {
+            ofd.Title = "Add Local Songs";
+            ofd.Multiselect = true;
+            ofd.Filter = AudioFileDialogFilter;
+            if (ofd.ShowDialog(this) != DialogResult.OK || ofd.FileNames == null || ofd.FileNames.Length == 0) return;
+            AddLocalPathsToPlaylist(targetPl, ofd.FileNames);
+        }
+    }
+
+    void AddLocalPathsToPlaylist(Playlist targetPl, string[] paths)
+    {
+        if (targetPl == null || paths == null || paths.Length == 0) return;
+        List<string> files = new List<string>();
+        for (int i = 0; i < paths.Length; i++)
+        {
+            string p = paths[i];
+            if (string.IsNullOrEmpty(p)) continue;
+            if (Directory.Exists(p)) Walk(p, files);
+            else if (File.Exists(p) && IsAudio(p)) files.Add(p);
+        }
+        if (files.Count == 0)
+        {
+            if (undoSnackbar != null)
+                undoSnackbar.ShowMessage("No supported audio files found", null, 2800);
+            return;
+        }
+        HashSet<string> existing = new HashSet<string>(targetPl.Paths, StringComparer.OrdinalIgnoreCase);
+        int added = 0;
+        for (int i = 0; i < files.Count; i++)
+        {
+            Track t = RegisterLocalAudioFile(files[i], true);
+            if (t != null && existing.Add(t.Src))
+            {
+                targetPl.Paths.Add(t.Src);
+                added++;
+            }
+        }
+        if (added > 0)
+        {
+            SavePlaylists();
+            SaveCache();
+            InvalidateHomeRowsCache();
+            if (metaQueue.Count > 0) metaTimer.Start();
+            RefreshList(true);
+            if (undoSnackbar != null)
+                undoSnackbar.ShowMessage("Added " + added + (added == 1 ? " song" : " songs") + " to \"" + targetPl.Name + "\"", null, 3200);
+        }
+        else if (undoSnackbar != null)
+        {
+            undoSnackbar.ShowMessage("Selected songs are already in \"" + targetPl.Name + "\"", null, 2800);
         }
     }
 
@@ -104,7 +163,7 @@ partial class AppWindow
                     {
                         folders.Remove(capDir);
                         SaveSettings();
-                        ScanAsync();
+                        ScanAsync(false);
                     }
                 });
             }
@@ -128,18 +187,18 @@ partial class AppWindow
         catch { }
     }
 
-    void ScanAsync()
+    void ScanAsync(bool showToast = true)
     {
         string[] dirs = folders.ToArray();
         ThreadPool.QueueUserWorkItem(delegate
         {
             List<string> found = new List<string>();
             foreach (string d in dirs) Walk(d, found);
-            try { BeginInvoke(new Action(delegate { MergeScan(found); })); } catch { }
+            try { BeginInvoke(new Action(delegate { MergeScan(found, showToast); })); } catch { }
         });
     }
 
-    void MergeScan(List<string> found)
+    void MergeScan(List<string> found, bool showToast)
     {
         HashSet<string> set = new HashSet<string>(found, StringComparer.OrdinalIgnoreCase);
         library.RemoveAll(t => !t.Temp && !set.Contains(t.Src));
@@ -154,6 +213,7 @@ partial class AppWindow
             library.Add(t);
             byPath[p] = t;
             metaQueue.Enqueue(t);
+            LinkLocalFileArtIfDownloaded(p);
             ArtLoader.Prefetch(t.Src);
         }
         if (metaQueue.Count > 0) metaTimer.Start();
@@ -161,8 +221,191 @@ partial class AppWindow
             browseStaticTracks = CollectUniqueTracks(library, null);
         RefreshList(true);
         SaveCache();
-        if (undoSnackbar != null && found != null && found.Count > 0)
+        if (showToast && undoSnackbar != null && found != null && found.Count > 0)
             undoSnackbar.ShowMessage("Loaded " + library.Count + " offline song(s) from local folders", null, 3200);
+    }
+
+    void LinkLocalFileArtIfDownloaded(string filePath)
+    {
+        if (string.IsNullOrEmpty(filePath)) return;
+        string fn = Path.GetFileName(filePath);
+        if (string.IsNullOrEmpty(fn)) return;
+        foreach (KeyValuePair<string, string> kv in dlMap)
+        {
+            if (string.IsNullOrEmpty(kv.Key) || string.IsNullOrEmpty(kv.Value)) continue;
+            if (string.Equals(kv.Value, filePath, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(Path.GetFileName(kv.Value), fn, StringComparison.OrdinalIgnoreCase))
+            {
+                ArtLoader.LinkTrackArtSource(filePath, "yt:" + kv.Key);
+                return;
+            }
+        }
+        string stem = Path.GetFileNameWithoutExtension(filePath);
+        if (string.IsNullOrEmpty(stem)) return;
+        foreach (Track ot in onlineAll.Values)
+        {
+            if (ot == null || string.IsNullOrEmpty(ot.Src)) continue;
+            string expectedStem = SanitizeDownloadFileName(ot);
+            if (!string.IsNullOrEmpty(expectedStem) && string.Equals(expectedStem, stem, StringComparison.OrdinalIgnoreCase))
+            {
+                ArtLoader.LinkTrackArtSource(filePath, ot.Src);
+                return;
+            }
+        }
+    }
+
+    Track RegisterLocalAudioFile(string filePath, bool temp)
+    {
+        if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath) || !IsAudio(filePath)) return null;
+        Track t;
+        if (byPath.TryGetValue(filePath, out t) && t != null)
+        {
+            if (!temp) t.Temp = false;
+            LinkLocalFileArtIfDownloaded(filePath);
+            return t;
+        }
+        t = Track.FromPath(filePath);
+        t.Temp = temp;
+        library.Add(t);
+        byPath[filePath] = t;
+        metaQueue.Enqueue(t);
+        LinkLocalFileArtIfDownloaded(filePath);
+        ArtLoader.InvalidateKey(t.Src);
+        ArtLoader.Prefetch(t.Src);
+        return t;
+    }
+
+    void HandleDroppedPaths(string[] paths)
+    {
+        if (paths == null || paths.Length == 0) return;
+
+        // Case 1: Open user playlist — add dropped audio files/folders directly into it.
+        if (view == ViewKind.Collection && colPlaylist != null)
+        {
+            AddLocalPathsToPlaylist(colPlaylist, paths);
+            return;
+        }
+
+        // Case 2: Open Uploaded collection — import into local library without auto-playing.
+        if (view == ViewKind.Collection && string.Equals(colKey, "uploaded", StringComparison.OrdinalIgnoreCase))
+        {
+            OpenPaths(paths, false);
+            SaveCache();
+            RefreshList(true);
+            return;
+        }
+
+        // Case 3: Library view — dropped folders become playlists named after the folder.
+        if (view == ViewKind.Playlists)
+        {
+            List<string> dirs = new List<string>();
+            List<string> looseFiles = new List<string>();
+            for (int i = 0; i < paths.Length; i++)
+            {
+                string p = paths[i];
+                if (string.IsNullOrEmpty(p)) continue;
+                if (Directory.Exists(p)) dirs.Add(p);
+                else if (File.Exists(p) && IsAudio(p)) looseFiles.Add(p);
+            }
+
+            bool foldersChanged = false;
+            bool playlistsChanged = false;
+            int createdCount = 0;
+            int updatedCount = 0;
+            int totalFolderAdded = 0;
+            string lastPlName = "";
+
+            for (int di = 0; di < dirs.Count; di++)
+            {
+                string dir = dirs[di];
+                List<string> folderFiles = new List<string>();
+                Walk(dir, folderFiles);
+                if (folderFiles.Count == 0) continue;
+
+                if (!folders.Contains(dir, StringComparer.OrdinalIgnoreCase))
+                {
+                    folders.Add(dir);
+                    foldersChanged = true;
+                }
+
+                string plName = Path.GetFileName(dir.TrimEnd('\\', '/'));
+                if (string.IsNullOrWhiteSpace(plName)) plName = "Local Playlist";
+
+                Playlist targetPl = null;
+                for (int pi = 1; pi < playlists.Count; pi++)
+                {
+                    if (playlists[pi] != null && string.Equals(playlists[pi].Name, plName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        targetPl = playlists[pi];
+                        break;
+                    }
+                }
+
+                bool isNew = false;
+                if (targetPl == null)
+                {
+                    targetPl = new Playlist();
+                    targetPl.Name = plName;
+                    playlists.Add(targetPl);
+                    isNew = true;
+                    playlistsChanged = true;
+                }
+
+                HashSet<string> existing = new HashSet<string>(targetPl.Paths, StringComparer.OrdinalIgnoreCase);
+                int plAdded = 0;
+                for (int fi = 0; fi < folderFiles.Count; fi++)
+                {
+                    Track t = RegisterLocalAudioFile(folderFiles[fi], false);
+                    if (t != null && existing.Add(t.Src))
+                    {
+                        targetPl.Paths.Add(t.Src);
+                        plAdded++;
+                    }
+                }
+
+                if (isNew) createdCount++;
+                else if (plAdded > 0) updatedCount++;
+                if (plAdded > 0 || isNew) playlistsChanged = true;
+                totalFolderAdded += plAdded;
+                lastPlName = targetPl.Name;
+            }
+
+            int looseAdded = 0;
+            for (int li = 0; li < looseFiles.Count; li++)
+            {
+                if (RegisterLocalAudioFile(looseFiles[li], true) != null)
+                    looseAdded++;
+            }
+
+            if (foldersChanged) SaveSettings();
+            if (playlistsChanged) { SavePlaylists(); InvalidateHomeRowsCache(); }
+            if (foldersChanged || playlistsChanged || looseAdded > 0)
+            {
+                SaveCache();
+                if (metaQueue.Count > 0) metaTimer.Start();
+                RefreshList(true);
+                if (undoSnackbar != null)
+                {
+                    int touched = createdCount + updatedCount;
+                    if (touched == 1 && createdCount == 1)
+                        undoSnackbar.ShowMessage("Created playlist \"" + lastPlName + "\" (" + totalFolderAdded + (totalFolderAdded == 1 ? " song)" : " songs)"), null, 3400);
+                    else if (touched == 1 && updatedCount == 1)
+                        undoSnackbar.ShowMessage("Updated playlist \"" + lastPlName + "\" (+" + totalFolderAdded + (totalFolderAdded == 1 ? " song)" : " songs)"), null, 3400);
+                    else if (touched > 1)
+                        undoSnackbar.ShowMessage("Imported " + touched + " folder playlists (" + totalFolderAdded + " songs)", null, 3400);
+                    else if (looseAdded > 0)
+                        undoSnackbar.ShowMessage("Added " + looseAdded + (looseAdded == 1 ? " offline song" : " offline songs") + " to Library", null, 3200);
+                }
+            }
+            else if (dirs.Count > 0 && undoSnackbar != null)
+            {
+                undoSnackbar.ShowMessage("No supported audio files found in dropped folder", null, 3000);
+            }
+            return;
+        }
+
+        // Case 4: All other views — existing drop behavior.
+        OpenPaths(paths, true);
     }
 
     void OpenPaths(IEnumerable<string> paths, bool play)

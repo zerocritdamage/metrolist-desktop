@@ -50,7 +50,6 @@ static class Taste
         return Path.Combine(dir, "taste.txt");
     }
 
-    static long Now() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds; }
 
     public static string Key(string s)
     {
@@ -68,7 +67,7 @@ static class Taste
     static void Add(Dictionary<string, E> d, string key, double delta, string disp)
     {
         if (key.Length == 0) return;
-        long now = Now();
+        long now = Util.NowUnix();
         lock (lk)
         {
             E e;
@@ -108,7 +107,7 @@ static class Taste
                     int c;
                     songCounts.TryGetValue(t.Src, out c);
                     songCounts[t.Src] = c + 1;
-                    RecordEventLocked(t.Src, ExtractArtistPipe(t), (int)Math.Round(Math.Max(listened, 0)), Now());
+                    RecordEventLocked(t.Src, ExtractArtistPipe(t), (int)Math.Round(Math.Max(listened, 0)), Util.NowUnix());
                     Dirty = true;
                 }
             }
@@ -162,7 +161,7 @@ static class Taste
     {
         events.Add(new PlayEvent
         {
-            Ts = ts > 0 ? ts : Now(),
+            Ts = ts > 0 ? ts : Util.NowUnix(),
             Src = src ?? "",
             Artists = artistPipe ?? "",
             Sec = Math.Max(0, sec)
@@ -303,7 +302,7 @@ static class Taste
 
     public static List<string> ArtistNames(int n)
     {
-        long now = Now();
+        long now = Util.NowUnix();
         List<string> rawList;
         lock (lk)
             rawList = artists.Where(kv => Eff(kv.Value, now) >= 0.5)
@@ -333,7 +332,7 @@ static class Taste
 
     public static List<string> TopTerms(int n)
     {
-        long now = Now();
+        long now = Util.NowUnix();
         lock (lk)
             return terms.Where(kv => Eff(kv.Value, now) >= 0.5)
                 .OrderByDescending(kv => Eff(kv.Value, now)).Take(n).Select(kv => kv.Key).ToList();
@@ -341,7 +340,7 @@ static class Taste
 
     public static double Score(string artist)
     {
-        long now = Now();
+        long now = Util.NowUnix();
         lock (lk)
         {
             E e;
@@ -352,7 +351,7 @@ static class Taste
     public static int[] HourlyActivity(long sinceTs, long untilTs)
     {
         int[] hours = new int[24];
-        long now = Now();
+        long now = Util.NowUnix();
         long endTs = (untilTs > 0 && untilTs < now) ? untilTs : now;
         DateTime epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         lock (lk)
@@ -421,7 +420,7 @@ static class Taste
         PeriodInsights ins = new PeriodInsights();
         ins.YearDayStates = new byte[366];
         DateTime epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        long nowTs = Now();
+        long nowTs = Util.NowUnix();
         List<PlayEvent> filtered = new List<PlayEvent>();
 
         lock (lk)

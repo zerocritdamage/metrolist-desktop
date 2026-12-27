@@ -356,15 +356,7 @@ partial class QueueView
         }
         else if (canDrag)
         {
-            Color gripCol = isCur ? onSecCol : Theme.Muted;
-            float gx1 = dragR.X + Dimensions.DpF(6f), gx2 = dragR.Right - Dimensions.DpF(6f);
-            float gMid = dragR.Y + dragR.Height * 0.5f, gGap = Dimensions.DpF(4.5f);
-            using (Pen dp = new Pen(gripCol, 1.8f))
-            {
-                g.DrawLine(dp, gx1, gMid - gGap, gx2, gMid - gGap);
-                g.DrawLine(dp, gx1, gMid, gx2, gMid);
-                g.DrawLine(dp, gx1, gMid + gGap, gx2, gMid + gGap);
-            }
+            SongRowComponent.DrawDragGrip(g, dragR.X + dragR.Width * 0.5f, dragR.Y + dragR.Height * 0.5f, isCur ? onSecCol : Theme.Muted);
         }
 
         int textX;
@@ -754,25 +746,12 @@ partial class QueueView
                 }
             }
 
-            if (IsDragTargetEffective(divVisIdx))
-            {
-                int iy;
-                if (divVisIdx >= 0 && divH > 0 && dragTargetVisIdx == divVisIdx)
-                    iy = dragTargetAboveAutoplay ? (rListArea.Y + divVisIdx * stride - scrollY) : (rListArea.Y + divVisIdx * stride + divH - scrollY);
-                else if (divVisIdx >= 0 && divH > 0 && dragTargetVisIdx > divVisIdx)
-                    iy = rListArea.Y + dragTargetVisIdx * stride + divH - scrollY;
-                else
-                    iy = rListArea.Y + dragTargetVisIdx * stride - scrollY;
-                using (Pen ip = new Pen(accentCol, 2.5f))
-                    g.DrawLine(ip, rListArea.X + Dimensions.Dp(12), iy, rListArea.Right - Dimensions.Dp(12), iy);
-            }
-
-            // Paint lifted dragged row last so it always floats on top of rows, divider, and insertion line.
+            // Paint lifted dragged row last so it always floats cleanly above rows and the Autoplay divider.
             if (dragFromVisIdx >= 0 && dragFromVisIdx < visibleIndices.Count)
             {
                 int dqi = visibleIndices[dragFromVisIdx];
                 Track dt = allTracks[dqi];
-                int dry = dragCurY - rowH / 2;
+                int dry = Math.Max(rListArea.Y, Math.Min(Math.Max(rListArea.Y, rListArea.Bottom - rowH), dragCurY - dragGrabOffY));
                 Rectangle drr = new Rectangle(rListArea.X, dry, rListArea.Width, rowH);
                 Rectangle dChk, dDrag, dArt, dMore;
                 ComputeQueueRowHitRects(drr, inSelection, canDrag, out dChk, out dDrag, out dArt, out dMore);

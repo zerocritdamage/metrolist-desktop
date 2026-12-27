@@ -131,14 +131,14 @@ static class Mp4TagWriter
                 while (pos + 8 <= fileLen)
                 {
                     fs.Position = pos;
-                    if (!ReadFull(fs, hdr, 8)) break;
-                    uint sz32 = ReadU32BE(hdr, 0);
+                    if (!Util.ReadFully(fs, hdr, 8)) break;
+                    uint sz32 = Util.ReadU32BE(hdr, 0);
                     string typ = Encoding.ASCII.GetString(hdr, 4, 4);
                     long boxSize;
                     int hdrLen = 8;
                     if (sz32 == 1)
                     {
-                        if (!ReadFull(fs, ext, 8)) break;
+                        if (!Util.ReadFully(fs, ext, 8)) break;
                         boxSize = ReadI64BE(ext, 0);
                         hdrLen = 16;
                     }
@@ -171,7 +171,7 @@ static class Mp4TagWriter
             using (FileStream fs = File.OpenRead(m4aPath))
             {
                 fs.Position = moovPos;
-                if (!ReadFull(fs, oldMoov, oldMoov.Length)) return false;
+                if (!Util.ReadFully(fs, oldMoov, oldMoov.Length)) return false;
             }
 
             byte[] udtaBox = BuildUdtaBox(title, artist, album, year, coverJpeg);
@@ -275,7 +275,7 @@ static class Mp4TagWriter
             int pos = 8;
             while (pos + 8 <= oldMoov.Length)
             {
-                uint sz32 = ReadU32BE(oldMoov, pos);
+                uint sz32 = Util.ReadU32BE(oldMoov, pos);
                 string typ = Encoding.ASCII.GetString(oldMoov, pos + 4, 4);
                 int boxSize = (sz32 == 0) ? (oldMoov.Length - pos) : (int)sz32;
                 if (boxSize < 8 || pos + boxSize > oldMoov.Length) return null;
@@ -296,7 +296,7 @@ static class Mp4TagWriter
         int pos = start;
         while (pos + 8 <= end)
         {
-            uint sz32 = ReadU32BE(buf, pos);
+            uint sz32 = Util.ReadU32BE(buf, pos);
             string typ = Encoding.ASCII.GetString(buf, pos + 4, 4);
             int boxSize = (sz32 == 0) ? (end - pos) : (int)sz32;
             if (boxSize < 8 || pos + boxSize > end) break;
@@ -306,17 +306,17 @@ static class Mp4TagWriter
             }
             else if (typ == "stco" && boxSize >= 16)
             {
-                uint count = ReadU32BE(buf, pos + 12);
+                uint count = Util.ReadU32BE(buf, pos + 12);
                 int p = pos + 16;
                 for (uint i = 0; i < count && p + 4 <= pos + boxSize; i++, p += 4)
                 {
-                    long v = ReadU32BE(buf, p) + delta;
+                    long v = Util.ReadU32BE(buf, p) + delta;
                     if (v >= 0 && v <= uint.MaxValue) WriteU32BE(buf, p, (uint)v);
                 }
             }
             else if (typ == "co64" && boxSize >= 16)
             {
-                uint count = ReadU32BE(buf, pos + 12);
+                uint count = Util.ReadU32BE(buf, pos + 12);
                 int p = pos + 16;
                 for (uint i = 0; i < count && p + 8 <= pos + boxSize; i++, p += 8)
                 {
@@ -372,23 +372,6 @@ static class Mp4TagWriter
         }
     }
 
-    static bool ReadFull(Stream s, byte[] buf, int count)
-    {
-        int off = 0;
-        while (off < count)
-        {
-            int n = s.Read(buf, off, count - off);
-            if (n <= 0) return false;
-            off += n;
-        }
-        return true;
-    }
-
-    static uint ReadU32BE(byte[] b, int o)
-    {
-        return ((uint)b[o] << 24) | ((uint)b[o + 1] << 16) | ((uint)b[o + 2] << 8) | b[o + 3];
-    }
-
     static void WriteU32BE(byte[] b, int o, uint v)
     {
         b[o] = (byte)((v >> 24) & 0xFF);
@@ -399,7 +382,7 @@ static class Mp4TagWriter
 
     static long ReadI64BE(byte[] b, int o)
     {
-        return ((long)ReadU32BE(b, o) << 32) | ReadU32BE(b, o + 4);
+        return ((long)Util.ReadU32BE(b, o) << 32) | Util.ReadU32BE(b, o + 4);
     }
 
     static void WriteI64BE(byte[] b, int o, long v)

@@ -43,6 +43,17 @@ static partial class ArtLoader
 
     public static int MissingArtCounter { get { return missingArtCounter; } }
 
+    public static void LinkTrackArtSource(string srcKey, string targetSrcKey)
+    {
+        if (string.IsNullOrEmpty(srcKey) || string.IsNullOrEmpty(targetSrcKey)) return;
+        lock (sync)
+        {
+            if (!customThumbUrls.ContainsKey(srcKey) && customThumbUrls.Count >= 2000)
+                customThumbUrls.Clear();
+            customThumbUrls[srcKey] = targetSrcKey;
+        }
+    }
+
     public static void RegisterTrackThumb(string srcKey, string thumbUrl)
     {
         if (string.IsNullOrEmpty(srcKey) || string.IsNullOrEmpty(thumbUrl)) return;

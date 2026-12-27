@@ -230,22 +230,12 @@ sealed class UninstallConfirmOverlay : SheetOverlayBase
         int noteH = Txt.MeasureWrappedHeight(note, Theme.Small, innerW, Dimensions.Dp(32));
         Txt.DrawWrapped(g, note, Theme.Small, Color.FromArgb(190, Theme.Muted), new RectangleF(x, y, innerW, noteH));
 
-        // Cancel pill
-        float cRad = cancelRect.Height * 0.5f;
-        if (hoverBtn == 0 || pressedBtn == 0)
-        {
-            Color cBg = M3Buttons.ApplyStateLayer(Color.Transparent, Theme.Text, hoverBtn == 0 ? 1f : 0f, pressedBtn == 0 ? 1f : 0f);
-            using (SolidBrush cb = new SolidBrush(cBg))
-                Gfx.FillRoundF(g, cancelRect, cRad, cb);
-        }
-        Txt.Draw(g, "Cancel", Theme.BodyBold, Theme.Text, cancelRect, 1);
+        M3Buttons.DrawButton(g, cancelRect, "Cancel", Theme.BodyBold, null, false,
+            Color.Transparent, Theme.Text, Color.Transparent, -1f, 0f, hoverBtn == 0 ? 1f : 0f, pressedBtn == 0 ? 1f : 0f, true, false);
 
-        // Destructive Uninstall pill
         Color uBase = Theme.LightMode ? Theme.Error : Theme.ErrorContainer;
         Color uFg = Theme.LightMode ? Color.White : Theme.OnErrorContainer;
-        Color uBg = M3Buttons.ApplyStateLayer(uBase, uFg, hoverBtn == 1 ? 1f : 0f, pressedBtn == 1 ? 1f : 0f);
-        using (SolidBrush ub = new SolidBrush(uBg))
-            Gfx.FillRoundF(g, uninstallRect, uninstallRect.Height * 0.5f, ub);
-        Txt.Draw(g, "Uninstall", Theme.BodyBold, uFg, uninstallRect, 1);
+        M3Buttons.DrawButton(g, uninstallRect, "Uninstall", Theme.BodyBold, null, false,
+            uBase, uFg, Color.Transparent, -1f, 0f, hoverBtn == 1 ? 1f : 0f, pressedBtn == 1 ? 1f : 0f, true, false);
     }
 }

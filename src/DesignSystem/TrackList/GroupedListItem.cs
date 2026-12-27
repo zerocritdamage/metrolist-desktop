@@ -114,24 +114,7 @@ partial class TrackList
         }
         else if (ReorderMode && !QueueMode)
         {
-            Color dotCol = isCur ? Theme.OnPrimaryContainer : Theme.Muted;
-            float dotD = Dimensions.DpF(2.5f);
-            float colGap = Dimensions.DpF(5.2f);
-            float rowGap = Dimensions.DpF(5.2f);
-            float cx = rowRect.X + Dimensions.DpF(17f);
-            float cy = y + th * 0.5f;
-            using (SolidBrush db = new SolidBrush(dotCol))
-            {
-                for (int c = 0; c < 2; c++)
-                {
-                    float dx = cx + (c == 0 ? -colGap * 0.5f : colGap * 0.5f) - dotD * 0.5f;
-                    for (int rr = -1; rr <= 1; rr++)
-                    {
-                        float dy = cy + rr * rowGap - dotD * 0.5f;
-                        g.FillEllipse(db, dx, dy, dotD, dotD);
-                    }
-                }
-            }
+            SongRowComponent.DrawDragGrip(g, rowRect.X + Dimensions.DpF(17f), y + th * 0.5f, isCur ? Theme.OnPrimaryContainer : Theme.Muted);
         }
 
         int artSize = GetRowArtSize();

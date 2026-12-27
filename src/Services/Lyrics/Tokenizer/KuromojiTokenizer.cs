@@ -376,11 +376,6 @@ static partial class KuromojiTokenizer
         return buf;
     }
 
-    static int ReadInt32BE(byte[] b, int off)
-    {
-        return (b[off] << 24) | (b[off + 1] << 16) | (b[off + 2] << 8) | b[off + 3];
-    }
-
     static short ReadInt16BE(byte[] b, int off)
     {
         return (short)((b[off] << 8) | b[off + 1]);
@@ -389,7 +384,7 @@ static partial class KuromojiTokenizer
     static int ReadInt32BE(Stream s)
     {
         byte[] b = ReadExactBytes(s, 4);
-        return ReadInt32BE(b, 0);
+        return (int)Util.ReadU32BE(b, 0);
     }
 
     static int ReadUInt16BE(Stream s)
@@ -417,7 +412,7 @@ static partial class KuromojiTokenizer
         byte[] raw = ReadExactBytes(s, len * 4);
         int[] arr = new int[len];
         for (int i = 0; i < len; i++)
-            arr[i] = ReadInt32BE(raw, i * 4);
+            arr[i] = (int)Util.ReadU32BE(raw, i * 4);
         return arr;
     }
 

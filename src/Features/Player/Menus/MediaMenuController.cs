@@ -530,18 +530,12 @@ partial class AppWindow
                 Title = bpOn ? "Bit-Perfect mode (On)" : "Bit-Perfect mode",
                 Subtitle = bpOn ? "WASAPI Exclusive active \u2014 tap to switch back to Shared" : "Bypass Windows mixer & DSP for direct DAC output",
                 IsChecked = bpOn,
+                KeepOpen = true,
                 OnClick = delegate
                 {
-                    MpvPlayer.BitPerfectMode = !MpvPlayer.BitPerfectMode;
-                    if (MpvPlayer.BitPerfectMode && equalizerSheet != null && equalizerSheet.Visible)
-                        equalizerSheet.CloseOverlay();
-                    if (mpvEngine != null) mpvEngine.ApplyAudioOutput();
-                    SyncPhysicalVolumeFromEndpoint(true);
-                    SyncPlayerViewState();
-                    SaveSettings();
-                    if (undoSnackbar != null)
-                        undoSnackbar.ShowMessage(MpvPlayer.BitPerfectMode ? "Bit-Perfect mode enabled (WASAPI Exclusive)" : "Bit-Perfect mode disabled (Shared)", null, 2400);
-                    if (playerView != null && playerView.Visible) playerView.Invalidate();
+                    if (SetBitPerfectModeWithSafety(!MpvPlayer.BitPerfectMode, true) &&
+                        expressiveDrawer != null && expressiveDrawer.Visible)
+                        expressiveDrawer.RefreshCurrentModel();
                 }
             });
             gAudio.Items.Add(new DrawerActionItem

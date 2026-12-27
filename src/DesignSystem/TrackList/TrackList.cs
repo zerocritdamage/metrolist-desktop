@@ -99,7 +99,7 @@ partial class TrackList : VirtualListView, IUiComponent, IMemoryTrimmable
     public bool ShowRecognitionFab;
     public Action RecognitionFabClicked;
     public bool ShowLibraryFab;
-    public string LibraryFabLabel = "New playlist";
+    public string LibraryFabLabel = "";
     public IK LibraryFabIcon = IK.Add;
     public bool LibraryFabCompactOnScroll;
     public Action LibraryFabClicked;
@@ -327,6 +327,7 @@ partial class TrackList : VirtualListView, IUiComponent, IMemoryTrimmable
     class Ripple { public int Idx; public float X, Y, T; }
     sealed class CachedArtistRow
     {
+        public string TrackSrc;
         public bool Liked;
         public int DlState;
         public float MaxW;
@@ -400,6 +401,34 @@ partial class TrackList : VirtualListView, IUiComponent, IMemoryTrimmable
     public override bool IsScrolling { get { return base.IsScrolling || dragHoriz || cpageAnimating || HasActiveHorizAnim(); } }
     protected override int ItemCount { get { return Rows.Count; } }
     protected override int GetItemHeight(int index) { return RowH(Rows[index]); }
+    protected override int ContentTailPadding
+    {
+        get { return (ShowLibraryFab || ShowShuffleFab || ShowRecognitionFab) ? Dimensions.Dp(76) : 16; }
+    }
+
+    public int GetLibrarySearchSlotY()
+    {
+        if (Rows == null || tops == null || tops.Length <= Rows.Count) return -1000;
+        for (int i = 0; i < Rows.Count; i++)
+        {
+            if (Rows[i] != null && Rows[i].IsLibrarySearchSpacer)
+                return tops[i] - scroll;
+        }
+        return -1000;
+    }
+
+    public void RefreshTailPadding()
+    {
+        RecalcTops();
+        Invalidate();
+    }
+
+    internal bool IsPointOverActiveFab(Point pt)
+    {
+        return (ShowLibraryFab && !fabLibraryRect.IsEmpty && fabLibraryRect.Contains(pt)) ||
+               (ShowShuffleFab && !fabShuffleRect.IsEmpty && fabShuffleRect.Contains(pt)) ||
+               (ShowRecognitionFab && !fabRecognitionRect.IsEmpty && fabRecognitionRect.Contains(pt));
+    }
 
     protected override bool NeedsAdditionalFrameTick()
     {

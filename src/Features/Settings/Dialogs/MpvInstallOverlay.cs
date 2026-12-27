@@ -421,28 +421,12 @@ sealed class MpvInstallOverlay : SheetOverlayBase
         if (leftBtnRect != Rectangle.Empty)
         {
             string lLabel = state == InstallState.Error ? "Close" : "Not now";
-            if (hoverBtn == 0 || pressedBtn == 0)
-            {
-                Color lBg = M3Buttons.ApplyStateLayer(Color.Transparent, Theme.Text, hoverBtn == 0 ? 1f : 0f, pressedBtn == 0 ? 1f : 0f);
-                using (SolidBrush lb = new SolidBrush(lBg))
-                    Gfx.FillRoundF(g, leftBtnRect, leftBtnRect.Height * 0.5f, lb);
-            }
-            Txt.Draw(g, lLabel, Theme.BodyBold, Theme.Text, leftBtnRect, 1);
+            M3Buttons.DrawButton(g, leftBtnRect, lLabel, Theme.BodyBold, null, false,
+                Color.Transparent, Theme.Text, Color.Transparent, -1f, 0f, hoverBtn == 0 ? 1f : 0f, pressedBtn == 0 ? 1f : 0f, true, false);
         }
 
         string rLabel = RightBtnLabel();
-        if (state == InstallState.Downloading)
-        {
-            using (SolidBrush db = new SolidBrush(Theme.SurfaceContainerHigh))
-                Gfx.FillRoundF(g, rightBtnRect, rightBtnRect.Height * 0.5f, db);
-            Txt.Draw(g, rLabel, Theme.BodyBold, Color.FromArgb(115, Theme.Text), rightBtnRect, 1);
-        }
-        else
-        {
-            Color rBg = M3Buttons.ApplyStateLayer(Theme.Accent, Theme.OnAccent, hoverBtn == 1 ? 1f : 0f, pressedBtn == 1 ? 1f : 0f);
-            using (SolidBrush rb = new SolidBrush(rBg))
-                Gfx.FillRoundF(g, rightBtnRect, rightBtnRect.Height * 0.5f, rb);
-            Txt.Draw(g, rLabel, Theme.BodyBold, Theme.OnAccent, rightBtnRect, 1);
-        }
+        M3Buttons.DrawButton(g, rightBtnRect, rLabel, Theme.BodyBold, null, false,
+            M3ButtonStyle.Filled, hoverBtn == 1 ? 1f : 0f, pressedBtn == 1 ? 1f : 0f, state != InstallState.Downloading);
     }
 }

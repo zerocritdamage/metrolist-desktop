@@ -917,6 +917,120 @@ partial class AppWindow
     volatile bool physicalMuted = false;
     int lastPhysicalVolPollTick = 0;
 
+    const int BitPerfectSafeVolumeCap = 30;
+
+    internal bool ConfirmBitPerfectVolumeSafety(string targetDevice, bool willLockVolume, out bool applySafeCap)
+    {
+        applySafeCap = false;
+        int hwVol = -1;
+        bool hwMute = false;
+        bool hasHw = AudioEndpointVolume.TryGetVolume(targetDevice, out hwVol, out hwMute);
+        int activeVol = willLockVolume ? (hasHw ? hwVol : -1) : volume;
+        bool needsCap = activeVol > BitPerfectSafeVolumeCap;
+
+        string msg;
+        if (needsCap)
+        {
+            string kind = willLockVolume ? "Device volume" : "App volume";
+            msg = string.Format(
+                "WASAPI Exclusive bypasses the Windows mixer and DSP, which can cause a loud volume spike.\n\n{0} is {1}% — Metrolist will lower it to {2}% before switching.\n\nSome USB DACs ignore Windows volume in Exclusive mode. Check your amp/DAC knob too.",
+                kind, activeVol, BitPerfectSafeVolumeCap);
+        }
+        else if (activeVol >= 0)
+        {
+            string kind = willLockVolume ? "Device volume" : "App volume";
+            msg = string.Format(
+                "WASAPI Exclusive bypasses the Windows mixer and DSP, which can cause a loud volume spike.\n\n{0} is {1}%. Double-check your headphones or amp/DAC volume before continuing.\n\nSome USB DACs ignore Windows volume in Exclusive mode.",
+                kind, activeVol);
+        }
+        else
+        {
+            msg = "WASAPI Exclusive bypasses the Windows mixer and DSP, which can cause a loud volume spike.\n\nLower your headphones or amp/DAC volume before continuing.\n\nSome USB DACs ignore Windows volume in Exclusive mode.";
+        }
+
+        string confirmText = needsCap ? string.Format("Enable at {0}%", BitPerfectSafeVolumeCap) : "Enable";
+        if (M3DialogForm.ShowAlert(this, "Volume spike warning", msg, confirmText, "Cancel", true) != DialogResult.OK)
+            return false;
+
+        applySafeCap = needsCap;
+        return true;
+    }
+
+    internal void ApplyBitPerfectSafeVolumeCap(string targetDevice, bool lockVolume)
+    {
+        if (lockVolume)
+        {
+            if (!AudioEndpointVolume.TrySetVolume(targetDevice, BitPerfectSafeVolumeCap))
+                AudioEndpointVolume.SetVolumeAsync(targetDevice, BitPerfectSafeVolumeCap, false);
+            physicalVolume = BitPerfectSafeVolumeCap;
+            lastPhysicalVolPollTick = Environment.TickCount;
+        }
+        else
+        {
+            volume = Math.Min(volume, BitPerfectSafeVolumeCap);
+            if (EngOk)
+            {
+                try { mpvEngine.Volume = volume; } catch { }
+            }
+        }
+    }
+
+    internal bool SetBitPerfectModeWithSafety(bool enable, bool showSnackbar)
+    {
+        bool capApplied = false;
+        if (enable && !MpvPlayer.BitPerfectMode)
+        {
+            if (!ConfirmBitPerfectVolumeSafety(MpvPlayer.AudioDevice, MpvPlayer.BitPerfectLockVolume, out capApplied))
+                return false;
+            if (capApplied)
+                ApplyBitPerfectSafeVolumeCap(MpvPlayer.AudioDevice, MpvPlayer.BitPerfectLockVolume);
+        }
+
+        MpvPlayer.BitPerfectMode = enable;
+        if (enable && equalizerSheet != null && equalizerSheet.Visible)
+            equalizerSheet.CloseOverlay();
+        if (mpvEngine != null) mpvEngine.ApplyAudioOutput();
+        SyncPhysicalVolumeFromEndpoint(true);
+        SyncPlayerViewState();
+        FloatingVolumeBallForm.NotifyVolumeChanged();
+        SaveSettings();
+
+        if (showSnackbar && undoSnackbar != null)
+        {
+            string notice = enable
+                ? (capApplied
+                    ? string.Format("Bit-Perfect enabled (volume lowered to {0}%)", BitPerfectSafeVolumeCap)
+                    : "Bit-Perfect mode enabled (WASAPI Exclusive)")
+                : "Bit-Perfect mode disabled (Shared)";
+            undoSnackbar.ShowMessage(notice, null, 2800);
+        }
+        if (playerView != null && playerView.Visible) playerView.Invalidate();
+        return true;
+    }
+
+    internal bool SetBitPerfectLockVolumeWithSafety(bool lockVol)
+    {
+        bool capApplied = false;
+        if (lockVol && MpvPlayer.BitPerfectMode && !MpvPlayer.BitPerfectLockVolume)
+        {
+            if (!ConfirmBitPerfectVolumeSafety(MpvPlayer.AudioDevice, true, out capApplied))
+                return false;
+            if (capApplied)
+                ApplyBitPerfectSafeVolumeCap(MpvPlayer.AudioDevice, true);
+        }
+
+        MpvPlayer.BitPerfectLockVolume = lockVol;
+        if (mpvEngine != null) mpvEngine.ApplyAudioOutput();
+        SyncPhysicalVolumeFromEndpoint(true);
+        SyncPlayerViewState();
+        FloatingVolumeBallForm.NotifyVolumeChanged();
+        SaveSettings();
+
+        if (capApplied && undoSnackbar != null)
+            undoSnackbar.ShowMessage(string.Format("100% volume lock enabled (device lowered to {0}%)", BitPerfectSafeVolumeCap), null, 2800);
+        return true;
+    }
+
     internal bool UsePhysicalEndpointVolume
     {
         get { return MpvPlayer.BitPerfectMode && MpvPlayer.BitPerfectLockVolume; }
@@ -996,56 +1110,29 @@ partial class AppWindow
         if (persist) SaveSettings();
     }
 
-    void ReorderQueue(int fromIdx, int toIdx, bool ignoreLock)
+    bool ApplyQueueMoveInMemory(int fromIdx, int toIdx, bool targetAboveAutoplay, bool clampEmptyAutoplay)
     {
-        int insertBefore = toIdx > fromIdx ? (toIdx + 1) : toIdx;
-        ReorderQueue(fromIdx, insertBefore, true, ignoreLock);
-    }
-
-    void ReorderQueue(int fromIdx, int insertBeforeIdx, bool promoteAboveAutoplay, bool ignoreLock)
-    {
-        if (IsListenTogetherGuest() && !applyingRemoteListenTogether)
-        {
-            int targetIdx = Math.Max(0, Math.Min(queue.Count - 1, insertBeforeIdx > fromIdx ? (insertBeforeIdx - 1) : insertBeforeIdx));
-            if (!ListenTogetherService.EffectiveSongVotingEnabled &&
-                fromIdx >= 0 && targetIdx >= 0 && fromIdx < queue.Count && targetIdx < queue.Count && fromIdx != targetIdx)
-            {
-                if (IsRemoteQueueSyncing) { ShowGuestRateLimitToast("Syncing host queue..."); return; }
-                if (!ListenTogetherService.SendGuestControlCommand("qmove", (fromIdx * 10000 + targetIdx) / 1000.0))
-                    ShowGuestRateLimitToast("Wait a moment before editing queue");
-            }
-            else
-            {
-                BlockGuestSongChange();
-            }
-            return;
-        }
-        if ((!ignoreLock && queueLocked) || fromIdx < 0 || fromIdx >= queue.Count)
-            return;
-        if (insertBeforeIdx < 0) insertBeforeIdx = 0;
-        if (insertBeforeIdx > queue.Count) insertBeforeIdx = queue.Count;
+        if (fromIdx < 0 || fromIdx >= queue.Count) return false;
+        toIdx = Math.Max(0, Math.Min(queue.Count - 1, toIdx));
 
         bool hasAp = autoplayQueueStart >= 0 && autoplayQueueStart <= queue.Count;
         bool wasInAp = hasAp && fromIdx >= autoplayQueueStart;
-        bool toAboveAp = hasAp && (insertBeforeIdx < autoplayQueueStart || (insertBeforeIdx == autoplayQueueStart && promoteAboveAutoplay));
-        bool toBelowAp = hasAp && (insertBeforeIdx > autoplayQueueStart || (insertBeforeIdx == autoplayQueueStart && !promoteAboveAutoplay));
-        bool boundaryChanged = (wasInAp && toAboveAp) || (!wasInAp && toBelowAp);
+        bool boundaryChanged = hasAp && ((wasInAp && targetAboveAutoplay) || (!wasInAp && !targetAboveAutoplay));
+        if (toIdx == fromIdx && !boundaryChanged) return false;
 
-        int finalIdx = insertBeforeIdx > fromIdx ? (insertBeforeIdx - 1) : insertBeforeIdx;
-        finalIdx = Math.Max(0, Math.Min(queue.Count - 1, finalIdx));
-        if (finalIdx == fromIdx && !boundaryChanged)
-            return;
-
-        if (finalIdx != fromIdx)
+        if (toIdx != fromIdx)
         {
             Track moving = queue[fromIdx];
             queue.RemoveAt(fromIdx);
-            queue.Insert(finalIdx, moving);
+            queue.Insert(toIdx, moving);
         }
-        if (hasAp)
+        if (boundaryChanged)
         {
-            if (wasInAp && toAboveAp) autoplayQueueStart++;
-            else if (!wasInAp && toBelowAp) autoplayQueueStart--;
+            if (wasInAp && targetAboveAutoplay) autoplayQueueStart++;
+            else autoplayQueueStart = Math.Max(0, autoplayQueueStart - 1);
+        }
+        if (clampEmptyAutoplay && hasAp)
+        {
             if (autoplayQueueStart >= queue.Count) autoplayQueueStart = -1;
             else if (autoplayQueueStart < 0) autoplayQueueStart = 0;
         }
@@ -1055,6 +1142,44 @@ partial class AppWindow
             baseQueue = queue.GetRange(0, userCnt);
         }
         if (cur != null) qIndex = queue.IndexOf(cur);
+        return true;
+    }
+
+    void MoveQueueTrackLive(int fromIdx, int toIdx, bool targetAboveAutoplay)
+    {
+        if ((IsListenTogetherGuest() && !applyingRemoteListenTogether) || queueLocked) return;
+        ApplyQueueMoveInMemory(fromIdx, toIdx, targetAboveAutoplay, false);
+    }
+
+    void CommitQueueReorder(int origFromIdx, int finalIdx, bool targetAboveAutoplay)
+    {
+        if (IsListenTogetherGuest() && !applyingRemoteListenTogether)
+        {
+            if (!ListenTogetherService.EffectiveSongVotingEnabled &&
+                origFromIdx >= 0 && finalIdx >= 0 && origFromIdx < queue.Count && finalIdx < queue.Count && origFromIdx != finalIdx)
+            {
+                if (IsRemoteQueueSyncing) ShowGuestRateLimitToast("Syncing host queue...");
+                else if (!ListenTogetherService.SendGuestControlCommand("qmove", (origFromIdx * 10000 + finalIdx) / 1000.0))
+                    ShowGuestRateLimitToast("Wait a moment before editing queue");
+            }
+            else
+            {
+                BlockGuestSongChange();
+            }
+            RefreshQueueSidebar();
+            return;
+        }
+        if (autoplayQueueStart >= queue.Count) autoplayQueueStart = -1;
+        else if (autoplayQueueStart < -1) autoplayQueueStart = -1;
+        RefreshQueueSidebar();
+        SyncHostQueueIfNeeded();
+        SavePlaybackSession(false);
+    }
+
+    void ReorderQueue(int fromIdx, int toIdx, bool ignoreLock)
+    {
+        if (!ignoreLock && queueLocked) return;
+        if (!ApplyQueueMoveInMemory(fromIdx, toIdx, true, true)) return;
         RefreshQueueSidebar();
         SyncHostQueueIfNeeded();
         SavePlaybackSession(false);

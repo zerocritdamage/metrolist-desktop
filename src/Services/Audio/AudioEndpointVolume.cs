@@ -524,4 +524,24 @@ static class AudioEndpointVolume
         muted = outMute;
         return ok;
     }
+
+    public static bool TrySetVolume(string mpvAudioDevice, int percent)
+    {
+        int clamped = Math.Max(0, Math.Min(100, percent));
+        float scalar = clamped / 100f;
+        bool ok = WithEndpoint(mpvAudioDevice, delegate(IAudioEndpointVolume ep)
+        {
+            Guid ctx = Guid.Empty;
+            return ep.SetMasterVolumeLevelScalar(scalar, ref ctx) == 0;
+        });
+        if (ok)
+        {
+            lock (workerLock)
+            {
+                hasPendingVolume = false;
+                Interlocked.Exchange(ref lastWriteTick, Environment.TickCount);
+            }
+        }
+        return ok;
+    }
 }

@@ -348,11 +348,6 @@ class OnboardingDialog : Control, IUiComponent
     bool IsHot(int kind, int id) { return hoverKind == kind && hoverId == id; }
     bool IsPressed(int kind, int id) { return pressKind == kind && pressId == id; }
 
-    static Color Blend(Color bg, Color fg, float t)
-    {
-        return Util.Lerp(bg, fg, Math.Max(0f, Math.Min(1f, t)));
-    }
-
     float ScaleAlpha(float f)
     {
         return Math.Max(0f, Math.Min(1f, f * (0.25f + 0.75f * stepFade)));
@@ -360,7 +355,7 @@ class OnboardingDialog : Control, IUiComponent
 
     Color FadeCol(Color target, float weight)
     {
-        return Blend(Theme.Bg, target, ScaleAlpha(weight));
+        return Theme.Hover(Theme.Bg, target, ScaleAlpha(weight));
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -446,7 +441,7 @@ class OnboardingDialog : Control, IUiComponent
         Txt.Draw(g, heroTxt, FHero, ink, heroRc, 0);
         DrawWrappedText(g, subTxt, Theme.Body, FadeCol(Theme.Muted, 0.95f), subRc);
 
-        Color skipCol = IsHot(HitSkip, 0) ? Blend(Theme.Accent, Theme.Text, 0.25f) : FadeCol(Theme.Accent, 1f);
+        Color skipCol = IsHot(HitSkip, 0) ? Theme.Hover(Theme.Accent, Theme.Text, 0.25f) : FadeCol(Theme.Accent, 1f);
         Txt.Draw(g, "Skip setup", FRowSub, skipCol, skipRc, 0);
         if (IsHot(HitSkip, 0))
         {
@@ -640,8 +635,8 @@ class OnboardingDialog : Control, IUiComponent
     {
         hits.Add(new HitItem { Rect = r, Kind = HitRow, Id = rowId });
         Color fill = FadeCol(Theme.CardFill(false), 1f);
-        if (IsPressed(HitRow, rowId)) fill = Blend(fill, Theme.Text, 0.10f);
-        else if (IsHot(HitRow, rowId)) fill = Blend(fill, Theme.Text, 0.05f);
+        if (IsPressed(HitRow, rowId)) fill = Theme.Hover(fill, Theme.Text, 0.10f);
+        else if (IsHot(HitRow, rowId)) fill = Theme.Hover(fill, Theme.Text, 0.05f);
         M3Cards.DrawSegmentedItem(g, r, first, last, outerR, innerR, fill, 0f);
 
         float padX = Dimensions.DpF(16f);
@@ -660,8 +655,8 @@ class OnboardingDialog : Control, IUiComponent
     {
         hits.Add(new HitItem { Rect = r, Kind = HitRow, Id = rowId });
         Color fill = FadeCol(Theme.CardFill(false), 1f);
-        if (IsPressed(HitRow, rowId)) fill = Blend(fill, Theme.Text, 0.10f);
-        else if (IsHot(HitRow, rowId)) fill = Blend(fill, Theme.Text, 0.05f);
+        if (IsPressed(HitRow, rowId)) fill = Theme.Hover(fill, Theme.Text, 0.10f);
+        else if (IsHot(HitRow, rowId)) fill = Theme.Hover(fill, Theme.Text, 0.05f);
         M3Cards.DrawSegmentedItem(g, r, first, last, outerR, innerR, fill, 0f);
 
         float padX = Dimensions.DpF(16f);
@@ -681,8 +676,8 @@ class OnboardingDialog : Control, IUiComponent
     {
         hits.Add(new HitItem { Rect = r, Kind = HitRow, Id = rowId });
         Color fill = FadeCol(Theme.CardFill(false), 1f);
-        if (IsPressed(HitRow, rowId)) fill = Blend(fill, Theme.Text, 0.10f);
-        else if (IsHot(HitRow, rowId)) fill = Blend(fill, Theme.Text, 0.05f);
+        if (IsPressed(HitRow, rowId)) fill = Theme.Hover(fill, Theme.Text, 0.10f);
+        else if (IsHot(HitRow, rowId)) fill = Theme.Hover(fill, Theme.Text, 0.05f);
         M3Cards.DrawSegmentedItem(g, r, first, last, outerR, innerR, fill, 0f);
 
         float padX = Dimensions.DpF(16f);
@@ -720,8 +715,8 @@ class OnboardingDialog : Control, IUiComponent
         Color baseFill = primary ? Theme.Accent : Theme.SecondaryContainer;
         Color fg = FadeCol(primary ? Theme.OnAccent : Theme.OnSecondaryContainer, 1f);
         Color fill = FadeCol(baseFill, 1f);
-        if (IsPressed(hitKind, hitId)) fill = Blend(fill, fg, 0.14f);
-        else if (IsHot(hitKind, hitId)) fill = Blend(fill, fg, 0.08f);
+        if (IsPressed(hitKind, hitId)) fill = Theme.Hover(fill, fg, 0.14f);
+        else if (IsHot(hitKind, hitId)) fill = Theme.Hover(fill, fg, 0.08f);
 
         using (SolidBrush fb = new SolidBrush(fill))
             Gfx.FillRoundF(g, r, r.Height * 0.5f, fb);

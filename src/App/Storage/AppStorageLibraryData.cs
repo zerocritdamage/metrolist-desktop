@@ -18,7 +18,7 @@ partial class AppWindow
             List<string> l = new List<string>();
             foreach (Playlist p in playlists)
             {
-                string meta = "#" + Clean(p.Name) + "\t" + Clean(p.CoverPath) + "\t" + Clean(p.RemoteBrowseId) + "\t" + Clean(p.RemoteThumbUrl);
+                string meta = "#" + Util.SanitizeField(p.Name) + "\t" + Util.SanitizeField(p.CoverPath) + "\t" + Util.SanitizeField(p.RemoteBrowseId) + "\t" + Util.SanitizeField(p.RemoteThumbUrl);
                 l.Add(meta.TrimEnd('\t'));
                 l.AddRange(p.Paths);
             }
@@ -75,7 +75,7 @@ partial class AppWindow
             foreach (SyncedArtistInfo a in syncedAccountArtists)
             {
                 if (a == null || string.IsNullOrEmpty(a.Name)) continue;
-                lines.Add(Clean(a.Name) + "\t" + Clean(a.ChannelId) + "\t" + Clean(a.ThumbUrl) + "\t" + Clean(a.SubscriberText));
+                lines.Add(Util.SanitizeField(a.Name) + "\t" + Util.SanitizeField(a.ChannelId) + "\t" + Util.SanitizeField(a.ThumbUrl) + "\t" + Util.SanitizeField(a.SubscriberText));
             }
             File.WriteAllLines(Path.Combine(AppDir(), "account_artists.txt"), lines.ToArray(), Encoding.UTF8);
         }
@@ -116,7 +116,7 @@ partial class AppWindow
             foreach (SyncedAlbumInfo a in syncedAccountAlbums)
             {
                 if (a == null || string.IsNullOrEmpty(a.Title)) continue;
-                lines.Add(Clean(a.Title) + "\t" + Clean(a.Artist) + "\t" + Clean(a.BrowseId) + "\t" + Clean(a.ThumbUrl) + "\t" + Clean(a.Subtitle));
+                lines.Add(Util.SanitizeField(a.Title) + "\t" + Util.SanitizeField(a.Artist) + "\t" + Util.SanitizeField(a.BrowseId) + "\t" + Util.SanitizeField(a.ThumbUrl) + "\t" + Util.SanitizeField(a.Subtitle));
             }
             File.WriteAllLines(Path.Combine(AppDir(), "account_albums.txt"), lines.ToArray(), Encoding.UTF8);
         }
@@ -156,12 +156,12 @@ partial class AppWindow
             foreach (SyncedPodcastInfo p in syncedAccountPodcasts)
             {
                 if (p == null || string.IsNullOrEmpty(p.Title)) continue;
-                lines.Add("#SHOW\t" + Clean(p.Title) + "\t" + Clean(p.Author) + "\t" + Clean(p.BrowseId) + "\t" + Clean(p.ThumbUrl));
+                lines.Add("#SHOW\t" + Util.SanitizeField(p.Title) + "\t" + Util.SanitizeField(p.Author) + "\t" + Util.SanitizeField(p.BrowseId) + "\t" + Util.SanitizeField(p.ThumbUrl));
             }
             foreach (string epSrc in syncedSavedEpisodeSrcs)
             {
                 if (!string.IsNullOrEmpty(epSrc))
-                    lines.Add("#EP\t" + Clean(epSrc));
+                    lines.Add("#EP\t" + Util.SanitizeField(epSrc));
             }
             File.WriteAllLines(Path.Combine(AppDir(), "account_podcasts.txt"), lines.ToArray(), Encoding.UTF8);
         }
@@ -241,17 +241,12 @@ partial class AppWindow
             {
                 if (t.Temp || !t.Meta) continue;
                 sb.Append(t.Src).Append('\t').Append(t.Stamp).Append('\t')
-                  .Append(Clean(t.Title)).Append('\t').Append(Clean(t.Artist)).Append('\t')
-                  .Append(Clean(t.Album)).Append('\t').Append(t.Dur).Append('\t').Append(t.No).Append('\n');
+                  .Append(Util.SanitizeField(t.Title)).Append('\t').Append(Util.SanitizeField(t.Artist)).Append('\t')
+                  .Append(Util.SanitizeField(t.Album)).Append('\t').Append(t.Dur).Append('\t').Append(t.No).Append('\n');
             }
             File.WriteAllText(Path.Combine(AppDir(), "library.cache"), sb.ToString(), Encoding.UTF8);
         }
         catch { }
-    }
-
-    static string Clean(string s)
-    {
-        return (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
     }
 
     void LoadCache()
@@ -287,7 +282,7 @@ partial class AppWindow
             List<string> lines = new List<string>();
             foreach (KeyValuePair<string, KeyValuePair<string, string>> kv in trackOverrides)
             {
-                lines.Add(Clean(kv.Key) + "\t" + Clean(kv.Value.Key) + "\t" + Clean(kv.Value.Value));
+                lines.Add(Util.SanitizeField(kv.Key) + "\t" + Util.SanitizeField(kv.Value.Key) + "\t" + Util.SanitizeField(kv.Value.Value));
             }
             File.WriteAllLines(Path.Combine(AppDir(), "track_overrides.txt"), lines.ToArray(), Encoding.UTF8);
         }
@@ -320,16 +315,16 @@ partial class AppWindow
             {
                 string term = (searchHistoryTerms[i] ?? "").Trim();
                 if (!string.IsNullOrEmpty(term))
-                    lines.Add("Q\t" + Clean(term));
+                    lines.Add("Q\t" + Util.SanitizeField(term));
             }
             for (int i = 0; i < recentSearchItems.Count; i++)
             {
                 RecentSearchItem it = recentSearchItems[i];
                 if (it == null) continue;
                 lines.Add(string.Concat(
-                    "I\t", it.Kind.ToString(), "\t", Clean(it.Id), "\t", Clean(it.Title), "\t",
-                    Clean(it.Artist), "\t", Clean(it.Subtitle), "\t", Clean(it.ThumbUrl), "\t",
-                    Clean(it.ChannelId), "\t", Clean(it.BrowseId), "\t", it.Dur.ToString()));
+                    "I\t", it.Kind.ToString(), "\t", Util.SanitizeField(it.Id), "\t", Util.SanitizeField(it.Title), "\t",
+                    Util.SanitizeField(it.Artist), "\t", Util.SanitizeField(it.Subtitle), "\t", Util.SanitizeField(it.ThumbUrl), "\t",
+                    Util.SanitizeField(it.ChannelId), "\t", Util.SanitizeField(it.BrowseId), "\t", it.Dur.ToString()));
             }
             File.WriteAllLines(Path.Combine(AppDir(), "recent_searches.txt"), lines.ToArray(), Encoding.UTF8);
         }

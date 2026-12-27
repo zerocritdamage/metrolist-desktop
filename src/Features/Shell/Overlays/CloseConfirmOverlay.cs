@@ -279,30 +279,12 @@ class CloseConfirmOverlay : SheetOverlayBase
 
         float btnRad = Dimensions.DpF(8f);
 
-        // Primary action: Minimize to tray
-        RectangleF trayRf = new RectangleF(trayBtnRect.X, trayBtnRect.Y, trayBtnRect.Width, trayBtnRect.Height);
-        using (SolidBrush tb = new SolidBrush(Theme.Accent))
-            Gfx.FillRoundF(g, trayRf, btnRad, tb);
-        if (pressedBtn == 0 || hoverBtn == 0)
-        {
-            using (SolidBrush ov = new SolidBrush(Color.FromArgb(pressedBtn == 0 ? 36 : 22, Theme.LightMode ? Color.Black : Color.White)))
-                Gfx.FillRoundF(g, trayRf, btnRad, ov);
-        }
-        Txt.Draw(g, "Minimize to tray", Theme.BodyBold, Theme.OnAccent, trayRf, 1);
+        M3Buttons.DrawButton(g, trayBtnRect, "Minimize to tray", Theme.BodyBold, null, false,
+            Theme.Accent, Theme.OnAccent, Color.Transparent, btnRad, 0f, hoverBtn == 0 ? 1f : 0f, pressedBtn == 0 ? 1f : 0f, true, false);
 
-        // Secondary action: Exit application (subtle outlined surface button)
-        RectangleF closeRf = new RectangleF(closeBtnRect.X, closeBtnRect.Y, closeBtnRect.Width, closeBtnRect.Height);
         Color secFill = Theme.LightMode ? Theme.SurfaceContainerLowest : Theme.SurfaceContainerHigh;
-        using (SolidBrush sb = new SolidBrush(secFill))
-            Gfx.FillRoundF(g, closeRf, btnRad, sb);
-        if (pressedBtn == 1 || hoverBtn == 1)
-        {
-            using (SolidBrush ov = new SolidBrush(Color.FromArgb(pressedBtn == 1 ? 24 : 14, Theme.Text)))
-                Gfx.FillRoundF(g, closeRf, btnRad, ov);
-        }
-        using (Pen sbp = new Pen(Color.FromArgb(Theme.LightMode ? 38 : 44, Theme.Text), 1f))
-            Gfx.DrawRoundBorderHalf(g, closeRf, btnRad, sbp);
-        Txt.Draw(g, "Exit application", Theme.BodyBold, Theme.Text, closeRf, 1);
+        M3Buttons.DrawButton(g, closeBtnRect, "Exit application", Theme.BodyBold, null, false,
+            secFill, Theme.Text, Color.FromArgb(Theme.LightMode ? 38 : 44, Theme.Text), btnRad, 1f, hoverBtn == 1 ? 1f : 0f, pressedBtn == 1 ? 1f : 0f, true, false);
 
         // Bottom-left Remember my choice checkbox
         RectangleF remRf = new RectangleF(rememberRowRect.X, rememberRowRect.Y, rememberRowRect.Width, rememberRowRect.Height);

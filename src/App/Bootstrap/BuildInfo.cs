@@ -1,7 +1,7 @@
 static class BuildInfo
 {
     public const string Publisher = "zerocritdamage";
-    public const string AppVersion = "2.0.0";
+    public const string AppVersion = "2.1.0";
     public const string GitHubRepo = "zerocritdamage/metrolist-desktop";
     public const string ReleasesPageUrl = "https://github.com/zerocritdamage/metrolist-desktop/releases";
     public const string SharedRuntimeFolderName = "Metrolist";

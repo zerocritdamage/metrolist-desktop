@@ -503,19 +503,13 @@ class AddSongSheetOverlay : SheetOverlayBase
 
         if (!clearRect.IsEmpty)
         {
-            if (hoverKind == 1)
-            {
-                using (SolidBrush cb = new SolidBrush(Color.FromArgb(26, Theme.Text)))
-                    Gfx.FillRoundF(g, new RectangleF(clearRect.X, clearRect.Y, clearRect.Width, clearRect.Height), clearRect.Height * 0.5f, cb);
-            }
-            float cIco = Dimensions.DpF(14f);
-            Ico.Draw(g, IK.Close, new RectangleF(clearRect.X + (clearRect.Width - cIco) * 0.5f, clearRect.Y + (clearRect.Height - cIco) * 0.5f, cIco, cIco), Theme.Muted);
+            M3Buttons.DrawIconButton(g, clearRect, IK.Close, false,
+                Color.Transparent, Theme.Muted, Color.Transparent, -1f,
+                hoverKind == 1 ? 1f : 0f, 0f, true, Dimensions.DpF(14f));
         }
 
-        Color sBtnCol = hoverKind == 2 ? Theme.Hover(Theme.Accent, Theme.OnAccent, 0.14f) : Theme.Accent;
-        using (SolidBrush sb = new SolidBrush(sBtnCol))
-            Gfx.FillRoundF(g, new RectangleF(searchBtnRect.X, searchBtnRect.Y, searchBtnRect.Width, searchBtnRect.Height), searchBtnRect.Height * 0.5f, sb);
-        Txt.Draw(g, "Search", Theme.BodyBold, Theme.OnAccent, searchBtnRect, 1);
+        M3Buttons.DrawButton(g, searchBtnRect, "Search", Theme.BodyBold, null, false,
+            M3ButtonStyle.Filled, hoverKind == 2 ? 1f : 0f, 0f, true);
 
         if (searching)
         {
@@ -610,8 +604,7 @@ class AddSongSheetOverlay : SheetOverlayBase
             int cy = (Height - ch) / 2;
             dupCardRect = new Rectangle(cx, cy, cw, ch);
 
-            using (SolidBrush cb = new SolidBrush(Theme.SurfaceContainerHigh))
-                Gfx.FillRoundF(g, new RectangleF(dupCardRect.X, dupCardRect.Y, dupCardRect.Width, dupCardRect.Height), Dimensions.DpF(24f), cb);
+            M3Dialogs.DrawModalSurface(g, new RectangleF(dupCardRect.X, dupCardRect.Y, dupCardRect.Width, dupCardRect.Height), 1f, Dimensions.DpF(24f), true);
 
             int dpad = Dimensions.Dp(24);
             Txt.Draw(g, "Duplicate song", Theme.PxFont("Segoe UI Semibold", 17f), Theme.Text,
@@ -633,19 +626,11 @@ class AddSongSheetOverlay : SheetOverlayBase
             dupAddRect = new Rectangle(dupCardRect.Right - dpad - addW + Dimensions.Dp(8), btnY, addW, btnH);
             dupSkipRect = new Rectangle(dupAddRect.Left - skipW - Dimensions.Dp(6), btnY, skipW, btnH);
 
-            if (hoverKind == 4)
-            {
-                using (SolidBrush hb = new SolidBrush(Color.FromArgb(24, Theme.Text)))
-                    Gfx.FillRoundF(g, new RectangleF(dupSkipRect.X, dupSkipRect.Y, dupSkipRect.Width, dupSkipRect.Height), btnH * 0.5f, hb);
-            }
-            Txt.Draw(g, "Skip", Theme.BodyBold, Theme.Text, dupSkipRect, 1);
-
-            if (hoverKind == 5)
-            {
-                using (SolidBrush hb = new SolidBrush(Color.FromArgb(24, Theme.Accent)))
-                    Gfx.FillRoundF(g, new RectangleF(dupAddRect.X, dupAddRect.Y, dupAddRect.Width, dupAddRect.Height), btnH * 0.5f, hb);
-            }
-            Txt.Draw(g, "Add anyway", Theme.BodyBold, Theme.Accent, dupAddRect, 1);
+            M3Buttons.DrawButton(g, dupSkipRect, "Skip", Theme.BodyBold, null, false,
+                Color.Transparent, Theme.Text, Color.Transparent, -1f, 0f,
+                hoverKind == 4 ? 1f : 0f, 0f, true, false);
+            M3Buttons.DrawButton(g, dupAddRect, "Add anyway", Theme.BodyBold, null, false,
+                M3ButtonStyle.Text, hoverKind == 5 ? 1f : 0f, 0f, true);
         }
         else
         {

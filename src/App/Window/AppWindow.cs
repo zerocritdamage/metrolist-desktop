@@ -13,7 +13,7 @@ partial class AppWindow : Form
     enum ViewKind { Home, Search, ListenTogether, Playlists, Collection, Explore, Stats, History, Offline, Artist, ArtistItems, Album, Browse, Settings }
 
     [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr proc, IntPtr min, IntPtr max);
-    static readonly string[] AudioExts = { ".mp3", ".m4a", ".aac", ".wma", ".wav", ".flac", ".ogg", ".opus" };
+    static readonly string[] AudioExts = { ".mp3", ".m4a", ".m4b", ".aac", ".wma", ".wav", ".flac", ".ogg", ".opus", ".webm", ".weba", ".mka", ".aiff", ".aif" };
 
     // ---- engine ----
     bool EngOk { get { return mpvEngine != null; } }
@@ -146,6 +146,7 @@ partial class AppWindow : Form
     CustomTitleBar titleBar;
     CloseConfirmOverlay closeConfirmOverlay;
     UninstallConfirmOverlay uninstallConfirmOverlay;
+    FileDropOverlay fileDropOverlay;
     MpvInstallOverlay mpvInstallOverlay;
     WrappedStoryOverlay wrappedOverlay;
     StatisticsDateRangeOverlay statsDateOverlay;

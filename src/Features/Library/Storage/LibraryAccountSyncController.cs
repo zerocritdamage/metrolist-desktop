@@ -372,16 +372,16 @@ partial class AppWindow
         MetrolistBrowse.SyncRemoveFromPlaylistAsync(p.RemoteBrowseId, t.VideoId, svid, null);
     }
 
-    void DeletePlaylistWithSafePrompt(Playlist userPl)
+    bool DeletePlaylistWithSafePrompt(Playlist userPl)
     {
-        if (userPl == null) return;
+        if (userPl == null) return false;
         bool deleteRemote = false;
         if (!string.IsNullOrEmpty(userPl.RemoteBrowseId) && CanSyncWritesToYouTube())
         {
             int choice = Dialogs.Choose(this,
                 "Delete \"" + (userPl.Name ?? "Playlist") + "\"?",
                 new string[] { "Remove from Metrolist only", "Also delete on YouTube Music" }, 0);
-            if (choice < 0) return;
+            if (choice < 0) return false;
             deleteRemote = (choice == 1);
         }
 
@@ -403,6 +403,7 @@ partial class AppWindow
 
         if (deleteRemote)
             MetrolistBrowse.SyncDeletePlaylistAsync(userPl.RemoteBrowseId, null);
+        return true;
     }
 
     void FlushPendingRemotePlaylistReorder()

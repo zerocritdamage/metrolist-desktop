@@ -34,7 +34,7 @@ static class Dialogs
             FlatBtn ok = f.AddActionButton(string.IsNullOrEmpty(okText) ? "OK" : okText, M3ButtonStyle.Filled, dlgW - pad - btnW, botY, btnW, btnH);
             ok.Click += delegate { f.DialogResult = DialogResult.OK; };
 
-            FlatBtn cancel = f.AddActionButton("Cancel", M3ButtonStyle.Tonal, ok.Left - btnW - M3Dialogs.ActionSpacingPx, botY, btnW, btnH);
+            FlatBtn cancel = f.AddActionButton("Cancel", M3ButtonStyle.Text, ok.Left - btnW - M3Dialogs.ActionSpacingPx, botY, btnW, btnH);
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; };
 
             tb.InnerTextBox.KeyDown += delegate(object s, KeyEventArgs e)
@@ -171,7 +171,7 @@ static class Dialogs
             f.Controls.Add(list);
             f.Shown += delegate { list.EnsureCurrentVisible(); list.Invalidate(); };
 
-            FlatBtn cancel = f.AddActionButton("Cancel", M3ButtonStyle.Tonal, dlgW - Dimensions.Dp(110), headerH + effListH + Dimensions.Dp(10), Dimensions.Dp(94), Dimensions.Dp(34));
+            FlatBtn cancel = f.AddActionButton("Cancel", M3ButtonStyle.Text, dlgW - Dimensions.Dp(110), headerH + effListH + Dimensions.Dp(10), Dimensions.Dp(94), Dimensions.Dp(34));
             cancel.Click += delegate { f.DialogResult = DialogResult.Cancel; f.Close(); };
 
             if (f.ShowDialog(owner) == DialogResult.OK) return picked;

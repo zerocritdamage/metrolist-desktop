@@ -450,17 +450,8 @@ partial class AppWindow
             delegate { ClearCollectionCoverImage(keySnap, plSnap); });
     }
 
-    void OpenUploadedAddMusicMenu()
+    DrawerActionGroup BuildUploadedActionsGroup()
     {
-        DrawerModel m = new DrawerModel();
-        m.Header = new DrawerHeader
-        {
-            Title = "Uploaded",
-            Subtitle = "Offline music folders & files",
-            ImgKey = GetCollectionCoverImgKey("uploaded", null, CollectUniqueTracks(library, null)) ?? "",
-            ArtStyle = 4,
-            FallbackIcon = IK.CloudUpload
-        };
         DrawerActionGroup gUp = new DrawerActionGroup();
         gUp.Items.Add(new DrawerActionItem
         {
@@ -483,7 +474,21 @@ partial class AppWindow
                 OnClick = delegate { OpenManageLocalFoldersDrawer(); }
             });
         }
-        m.Groups.Add(gUp);
+        return gUp;
+    }
+
+    void OpenUploadedAddMusicMenu()
+    {
+        DrawerModel m = new DrawerModel();
+        m.Header = new DrawerHeader
+        {
+            Title = "Uploaded",
+            Subtitle = "Offline music folders & files",
+            ImgKey = GetCollectionCoverImgKey("uploaded", null, CollectUniqueTracks(library, null)) ?? "",
+            ArtStyle = 4,
+            FallbackIcon = IK.CloudUpload
+        };
+        m.Groups.Add(BuildUploadedActionsGroup());
         EnsureExpressiveDrawer().ShowDrawer(this, m);
     }
 }

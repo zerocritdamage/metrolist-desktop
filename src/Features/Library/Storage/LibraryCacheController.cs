@@ -83,7 +83,7 @@ partial class AppWindow
             foreach (KeyValuePair<string, string> kv in dlMap)
             {
                 if (string.IsNullOrEmpty(kv.Key) || string.IsNullOrEmpty(kv.Value)) continue;
-                sb.Append(Clean(kv.Key)).Append('\t').Append(kv.Value.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ')).Append('\n');
+                sb.Append(Util.SanitizeField(kv.Key)).Append('\t').Append(Util.SanitizeField(kv.Value)).Append('\n');
             }
             AsyncTextFileWriter.Enqueue(DownloadIndexPath(), sb.ToString());
         }
@@ -481,8 +481,8 @@ partial class AppWindow
             {
                 Track t;
                 if (!need.Contains(key) || !onlineAll.TryGetValue(key, out t)) continue;
-                sb.Append(t.VideoId).Append('\t').Append(Clean(t.Title)).Append('\t')
-                  .Append(Clean(t.Artist)).Append('\t').Append(t.Dur).Append('\t').Append(Clean(t.ChannelId ?? "")).Append('\n');
+                sb.Append(t.VideoId).Append('\t').Append(Util.SanitizeField(t.Title)).Append('\t')
+                  .Append(Util.SanitizeField(t.Artist)).Append('\t').Append(t.Dur).Append('\t').Append(Util.SanitizeField(t.ChannelId ?? "")).Append('\n');
             }
             AsyncTextFileWriter.Enqueue(Path.Combine(AppDir(), "online.cache"), sb.ToString());
         }
@@ -806,7 +806,7 @@ partial class AppWindow
             };
             onPost = delegate(string savedPath)
             {
-                if (!savedPath.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase)) return;
+                bool isM4a = savedPath.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase);
                 j.Tagging = true;
                 try
                 {
@@ -823,7 +823,11 @@ partial class AppWindow
                 }
                 catch { }
                 byte[] cover = Mp4TagWriter.FetchCoverJpeg(j.T);
-                Mp4TagWriter.EmbedTags(savedPath, j.T.Title ?? "", j.T.ArtistShown ?? "", j.T.Album ?? "", j.T.Year, cover);
+                if (isM4a)
+                    Mp4TagWriter.EmbedTags(savedPath, j.T.Title ?? "", j.T.ArtistShown ?? "", j.T.Album ?? "", j.T.Year, cover);
+                if (cover != null && cover.Length > 128)
+                    ArtLoader.SaveLocalCoverCache(savedPath, cover);
+                ArtLoader.LinkTrackArtSource(savedPath, j.T.Src);
                 j.Tagging = false;
             };
         }

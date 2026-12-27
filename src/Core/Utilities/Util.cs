@@ -78,6 +78,33 @@ static class Util
         return sb.ToString().Trim();
     }
 
+    public static string SanitizeField(string s)
+    {
+        return (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+    }
+
+    public static long NowUnix()
+    {
+        return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+    }
+
+    public static uint ReadU32BE(byte[] b, int off)
+    {
+        return ((uint)b[off] << 24) | ((uint)b[off + 1] << 16) | ((uint)b[off + 2] << 8) | b[off + 3];
+    }
+
+    public static bool ReadFully(Stream s, byte[] buf, int count)
+    {
+        int off = 0;
+        while (off < count)
+        {
+            int n = s.Read(buf, off, count - off);
+            if (n <= 0) return false;
+            off += n;
+        }
+        return true;
+    }
+
     public static string FmtBytes(long b)
     {
         if (b < 1024L * 1024L) return (b / 1024L) + " KB";

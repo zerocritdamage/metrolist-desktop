@@ -505,6 +505,7 @@ partial class TrackList
 
         CachedArtistRow cached;
         if (!artistHitCache.TryGetValue(i, out cached) ||
+            !string.Equals(cached.TrackSrc, t.Src, StringComparison.Ordinal) ||
             cached.Liked != liked || cached.DlState != ds ||
             cached.SubX != subX || Math.Abs(cached.MaxW - maxW) > 0.5f)
         {
@@ -513,6 +514,7 @@ partial class TrackList
             List<ArtistHit> relHits = Txt.LayoutArtists(parts, Theme.Small, subX, 0f, maxW, Dimensions.DpF(17f), false, out relEnd);
             cached = new CachedArtistRow
             {
+                TrackSrc = t.Src,
                 Liked = liked,
                 DlState = ds,
                 SubX = subX,

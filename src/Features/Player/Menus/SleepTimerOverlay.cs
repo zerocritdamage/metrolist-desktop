@@ -80,30 +80,33 @@ sealed class SleepTimerOverlay : SheetOverlayBase
         if (Visible) ComputeCardRect(0);
     }
 
+    int HitTestModalButton(Point p)
+    {
+        if (!string.IsNullOrEmpty(SleepTimerLabel))
+        {
+            if (sleepCancelTimerBtnRect.Contains(p)) return 13;
+            if (sleepActiveCloseBtnRect.Contains(p)) return 14;
+            return -1;
+        }
+        if (sleepHourUpRect.Contains(p)) return 1;
+        if (sleepHourDownRect.Contains(p)) return 2;
+        if (sleepMinUpRect.Contains(p)) return 3;
+        if (sleepMinDownRect.Contains(p)) return 4;
+        if (sleepEndSongBtnRect.Contains(p)) return 5;
+        if (sleepAdvHeaderRect.Contains(p)) return 6;
+        if (sleepAdvExpanded && sleepChkStopEndRect.Contains(p)) return 7;
+        if (sleepAdvExpanded && sleepChkFadeRect.Contains(p)) return 8;
+        if (sleepChkDefaultRect.Contains(p)) return 9;
+        if (sleepResetBtnRect.Contains(p)) return 10;
+        if (sleepCancelBtnRect.Contains(p)) return 11;
+        if (sleepOkBtnRect.Contains(p)) return 12;
+        return -1;
+    }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (closing) return;
-        int hm = -1;
-        if (!string.IsNullOrEmpty(SleepTimerLabel))
-        {
-            if (sleepCancelTimerBtnRect.Contains(e.Location)) hm = 13;
-            else if (sleepActiveCloseBtnRect.Contains(e.Location)) hm = 14;
-        }
-        else
-        {
-            if (sleepHourUpRect.Contains(e.Location)) hm = 1;
-            else if (sleepHourDownRect.Contains(e.Location)) hm = 2;
-            else if (sleepMinUpRect.Contains(e.Location)) hm = 3;
-            else if (sleepMinDownRect.Contains(e.Location)) hm = 4;
-            else if (sleepEndSongBtnRect.Contains(e.Location)) hm = 5;
-            else if (sleepAdvHeaderRect.Contains(e.Location)) hm = 6;
-            else if (sleepAdvExpanded && sleepChkStopEndRect.Contains(e.Location)) hm = 7;
-            else if (sleepAdvExpanded && sleepChkFadeRect.Contains(e.Location)) hm = 8;
-            else if (sleepChkDefaultRect.Contains(e.Location)) hm = 9;
-            else if (sleepResetBtnRect.Contains(e.Location)) hm = 10;
-            else if (sleepCancelBtnRect.Contains(e.Location)) hm = 11;
-            else if (sleepOkBtnRect.Contains(e.Location)) hm = 12;
-        }
+        int hm = HitTestModalButton(e.Location);
         if (hm != hoverModalBtn) { hoverModalBtn = hm; Invalidate(); }
         Cursor = hm > 0 ? AppCursors.Hand : AppCursors.Default;
         base.OnMouseMove(e);
@@ -126,61 +129,67 @@ sealed class SleepTimerOverlay : SheetOverlayBase
     {
         if (e.Button != MouseButtons.Left || closing) return;
         if (!modalCardRect.Contains(e.Location)) { CloseOverlay(); return; }
-        if (!string.IsNullOrEmpty(SleepTimerLabel))
+        switch (HitTestModalButton(e.Location))
         {
-            if (sleepCancelTimerBtnRect.Contains(e.Location))
-            {
+            case 1:
+                sleepFocusedField = 0;
+                sleepHours = (sleepHours + 1) % 24;
+                Invalidate();
+                return;
+            case 2:
+                sleepFocusedField = 0;
+                sleepHours = (sleepHours + 23) % 24;
+                Invalidate();
+                return;
+            case 3:
+                sleepFocusedField = 1;
+                sleepMinutes += 5;
+                if (sleepMinutes >= 60) { sleepMinutes -= 60; sleepHours = (sleepHours + 1) % 24; }
+                Invalidate();
+                return;
+            case 4:
+                sleepFocusedField = 1;
+                sleepMinutes -= 5;
+                if (sleepMinutes < 0) { sleepMinutes += 60; sleepHours = (sleepHours + 23) % 24; }
+                Invalidate();
+                return;
+            case 5:
+                EmitCommit(0, true);
+                CloseOverlay();
+                return;
+            case 6:
+                sleepAdvExpanded = !sleepAdvExpanded;
+                ComputeCardRect(0);
+                Invalidate();
+                return;
+            case 7:
+                sleepStopWhenTimerEnds = !sleepStopWhenTimerEnds;
+                Invalidate();
+                return;
+            case 8:
+                sleepFadeOut = !sleepFadeOut;
+                Invalidate();
+                return;
+            case 9:
+                sleepSetDefault = !sleepSetDefault;
+                Invalidate();
+                return;
+            case 10:
+            case 13:
+                if (string.IsNullOrEmpty(SleepTimerLabel)) { sleepHours = 0; sleepMinutes = 0; }
                 EmitCommit(0, false);
                 CloseOverlay();
                 return;
-            }
-            if (sleepActiveCloseBtnRect.Contains(e.Location)) { CloseOverlay(); return; }
-            return;
-        }
-        if (sleepHourUpRect.Contains(e.Location)) { sleepFocusedField = 0; sleepHours = (sleepHours + 1) % 24; Invalidate(); return; }
-        if (sleepHourDownRect.Contains(e.Location)) { sleepFocusedField = 0; sleepHours = (sleepHours + 23) % 24; Invalidate(); return; }
-        if (sleepMinUpRect.Contains(e.Location))
-        {
-            sleepFocusedField = 1;
-            sleepMinutes += 5;
-            if (sleepMinutes >= 60) { sleepMinutes -= 60; sleepHours = (sleepHours + 1) % 24; }
-            Invalidate();
-            return;
-        }
-        if (sleepMinDownRect.Contains(e.Location))
-        {
-            sleepFocusedField = 1;
-            sleepMinutes -= 5;
-            if (sleepMinutes < 0) { sleepMinutes += 60; sleepHours = (sleepHours + 23) % 24; }
-            Invalidate();
-            return;
-        }
-        if (sleepEndSongBtnRect.Contains(e.Location))
-        {
-            EmitCommit(0, true);
-            CloseOverlay();
-            return;
-        }
-        if (sleepAdvHeaderRect.Contains(e.Location)) { sleepAdvExpanded = !sleepAdvExpanded; ComputeCardRect(0); Invalidate(); return; }
-        if (sleepAdvExpanded && sleepChkStopEndRect.Contains(e.Location)) { sleepStopWhenTimerEnds = !sleepStopWhenTimerEnds; Invalidate(); return; }
-        if (sleepAdvExpanded && sleepChkFadeRect.Contains(e.Location)) { sleepFadeOut = !sleepFadeOut; Invalidate(); return; }
-        if (sleepChkDefaultRect.Contains(e.Location)) { sleepSetDefault = !sleepSetDefault; Invalidate(); return; }
-        if (sleepResetBtnRect.Contains(e.Location))
-        {
-            sleepHours = 0;
-            sleepMinutes = 0;
-            EmitCommit(0, false);
-            CloseOverlay();
-            return;
-        }
-        if (sleepCancelBtnRect.Contains(e.Location)) { CloseOverlay(); return; }
-        if (sleepOkBtnRect.Contains(e.Location))
-        {
-            int totalM = Math.Max(0, sleepHours * 60 + sleepMinutes);
-            if (sleepSetDefault) SleepDefaultMinutes = Math.Max(1, totalM);
-            EmitCommit(totalM, false);
-            CloseOverlay();
-            return;
+            case 11:
+            case 14:
+                CloseOverlay();
+                return;
+            case 12:
+                int totalM = Math.Max(0, sleepHours * 60 + sleepMinutes);
+                if (sleepSetDefault) SleepDefaultMinutes = Math.Max(1, totalM);
+                EmitCommit(totalM, false);
+                CloseOverlay();
+                return;
         }
         base.OnMouseDown(e);
     }

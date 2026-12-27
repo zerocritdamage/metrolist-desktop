@@ -80,14 +80,15 @@ partial class TrackList
 
     Rectangle ComputeLibraryFabRect(int fabBottomEdge, out string label, out IK fabIcon, out float expandT)
     {
-        label = string.IsNullOrEmpty(LibraryFabLabel) ? "New playlist" : LibraryFabLabel;
+        label = LibraryFabLabel ?? "";
         fabIcon = LibraryFabIcon != IK.None ? LibraryFabIcon : IK.Add;
-        expandT = LibraryFabCompactOnScroll ? Math.Max(0f, Math.Min(1f, libFabExpandAnim)) : 1f;
+        bool iconOnly = string.IsNullOrEmpty(label);
+        expandT = iconOnly ? 0f : (LibraryFabCompactOnScroll ? Math.Max(0f, Math.Min(1f, libFabExpandAnim)) : 1f);
         int fabH = Dimensions.Dp(52);
         float compactW = fabH;
         float expandedW = string.Equals(label, "Share", StringComparison.OrdinalIgnoreCase)
             ? Dimensions.DpF(108f)
-            : (string.Equals(label, "Add a song", StringComparison.OrdinalIgnoreCase) ? Dimensions.DpF(140f) : Dimensions.DpF(148f));
+            : Dimensions.DpF(148f);
         int curW = Math.Max(fabH, (int)Math.Round(compactW + (expandedW - compactW) * expandT));
         int fabX = Math.Max(12, Width - curW - Dimensions.GridScreenPadding);
         int fabY = Math.Max(8, fabBottomEdge - fabH - Dimensions.Dp(12));
@@ -104,7 +105,7 @@ partial class TrackList
 
         GraphicsState st = g.Save();
         g.SetClip(rf, CombineMode.Intersect);
-        float icoSz = Dimensions.DpF(20f);
+        float icoSz = string.IsNullOrEmpty(label) ? Dimensions.DpF(22f) : Dimensions.DpF(20f);
         float compactIcoX = rf.X + (rf.Width - icoSz) * 0.5f;
         float expandedIcoX = rf.X + Dimensions.DpF(16f);
         float icoX = compactIcoX + (expandedIcoX - compactIcoX) * expandT;

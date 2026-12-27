@@ -64,17 +64,18 @@ class CollectionExportDialog : M3DialogForm
     }
 
     CollectionExportDialog(string title, List<Track> tracks)
-        : base("Export \"" + (title ?? "Playlist") + "\"", Dimensions.Dp(360), Dimensions.Dp(260))
+        : base("Export \"" + (title ?? "Playlist") + "\"", Dimensions.Dp(348), Dimensions.Dp(204))
     {
         int dlgW = ClientSize.Width;
-        int dlgH = ClientSize.Height;
         int pad = Dimensions.Dp(18);
+        int topY = Dimensions.Dp(6);
 
         int cnt = tracks != null ? tracks.Count : 0;
         Label lbl = new Label();
         lbl.Text = "Export " + cnt + (cnt == 1 ? " track" : " tracks") + " as a portable playlist file.";
         lbl.ForeColor = Theme.Muted;
-        lbl.SetBounds(pad, pad, dlgW - pad * 2, Dimensions.Dp(36));
+        lbl.AutoSize = false;
+        lbl.SetBounds(pad, topY, dlgW - pad * 2, Dimensions.Dp(24));
         Controls.Add(lbl);
 
         int btnW = dlgW - pad * 2;
@@ -87,10 +88,13 @@ class CollectionExportDialog : M3DialogForm
         FlatBtn btnM3u = AddActionButton("Export as M3U (.m3u)", M3ButtonStyle.Tonal, pad, btnCsv.Bottom + gap, btnW, btnH);
         btnM3u.Click += delegate { SaveExport(title, "m3u", "M3U Playlist (*.m3u)|*.m3u", RenderM3u(tracks)); };
 
-        int cancelW = Dimensions.Dp(88);
-        int cancelH = Dimensions.Dp(34);
-        FlatBtn btnCancel = AddActionButton("Cancel", M3ButtonStyle.Outlined, dlgW - pad - cancelW, dlgH - cancelH - Dimensions.Dp(14), cancelW, cancelH);
-        btnCancel.Click += delegate { Close(); };
+        int cancelH = Dimensions.Dp(36);
+        int cancelW = Math.Max(Dimensions.Dp(74), (int)Math.Ceiling(Txt.Measure("Cancel", Theme.BodyBold)) + Dimensions.Dp(24));
+        int cancelY = btnM3u.Bottom + Dimensions.Dp(14);
+        FlatBtn btnCancel = AddActionButton("Cancel", M3ButtonStyle.Text, dlgW - pad - cancelW, cancelY, cancelW, cancelH);
+        btnCancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+        if (ClientSize.Height != btnCancel.Bottom + Dimensions.Dp(14))
+            ClientSize = new Size(dlgW, btnCancel.Bottom + Dimensions.Dp(14));
     }
 
     void SaveExport(string title, string ext, string filter, string content)
@@ -114,9 +118,9 @@ class CollectionExportDialog : M3DialogForm
         }
     }
 
-    public static void Show(IWin32Window owner, string collectionTitle, List<Track> tracks)
+    public static DialogResult Show(IWin32Window owner, string collectionTitle, List<Track> tracks)
     {
         using (CollectionExportDialog dlg = new CollectionExportDialog(collectionTitle, tracks))
-            dlg.ShowDialog(owner);
+            return dlg.ShowDialog(owner);
     }
 }

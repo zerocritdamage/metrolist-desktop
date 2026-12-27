@@ -296,12 +296,10 @@ partial class AppWindow
             {
                 if (librarySearchBox.Visible) librarySearchBox.Visible = false;
             }
-            else if (view == ViewKind.Playlists)
-            {
-                PositionLibrarySearchBoxAt(Dimensions.Dp(48));
-            }
             else if (list != null)
             {
+                int slotY = list.GetLibrarySearchSlotY();
+                if (slotY > -900) PositionLibrarySearchBoxAt(slotY);
                 list.Invalidate();
             }
         }
@@ -331,7 +329,7 @@ partial class AppWindow
         bool showColAddFab = view == ViewKind.Collection && colPlaylist != null && !colSearchOpen && !colReorderMode && !playerWanted && !selMode;
         bool showStatsShareFab = view == ViewKind.Stats && !playerWanted && !selMode && statsShareAction != null;
         bool showLibFab = (view == ViewKind.Playlists && !playerWanted && !selMode && !isSubRoute) || showColAddFab || showStatsShareFab;
-        string nextFabLabel = showStatsShareFab ? "Share" : (showColAddFab ? "Add a song" : "New playlist");
+        string nextFabLabel = showStatsShareFab ? "Share" : "";
         IK nextFabIcon = showStatsShareFab ? IK.Share : IK.Add;
         if (list.ShowLibraryFab != showLibFab || list.LibraryFabLabel != nextFabLabel ||
             list.LibraryFabIcon != nextFabIcon || list.LibraryFabCompactOnScroll != showStatsShareFab)
@@ -340,7 +338,7 @@ partial class AppWindow
             list.LibraryFabLabel = nextFabLabel;
             list.LibraryFabIcon = nextFabIcon;
             list.LibraryFabCompactOnScroll = showStatsShareFab;
-            list.Invalidate();
+            list.RefreshTailPadding();
         }
 
         if (AboutArtistDialog.IsOpen)
@@ -394,144 +392,27 @@ partial class AppWindow
             if (queueOpen || queueAnimating) queueSidebar.BringToFront();
         }
 
-        if (accountDialog != null && accountDialog.Visible)
-        {
-            accountDialog.SetBounds(0, 0, W, H);
-            accountDialog.BringToFront();
-        }
-        if (expressiveDrawer != null && expressiveDrawer.Visible)
-        {
-            expressiveDrawer.SetBounds(0, 0, W, H);
-            expressiveDrawer.BringToFront();
-        }
-        if (equalizerSheet != null && equalizerSheet.Visible)
-        {
-            equalizerSheet.SetBounds(0, 0, W, H);
-            equalizerSheet.BringToFront();
-        }
-        if (sleepTimerOverlay != null && sleepTimerOverlay.Visible)
-        {
-            sleepTimerOverlay.SetBounds(0, 0, W, H);
-            sleepTimerOverlay.BringToFront();
-        }
-        if (downloadOverlay != null && downloadOverlay.Visible)
-        {
-            downloadOverlay.SetBounds(0, 0, W, H);
-            downloadOverlay.BringToFront();
-        }
-        if (playlistChooser != null && playlistChooser.Visible)
-        {
-            playlistChooser.SetBounds(0, 0, W, H);
-            playlistChooser.BringToFront();
-        }
-        if (songDetailsSheet != null && songDetailsSheet.Visible)
-        {
-            songDetailsSheet.SetBounds(0, 0, W, H);
-            songDetailsSheet.BringToFront();
-        }
-        if (songEditSheet != null && songEditSheet.Visible)
-        {
-            songEditSheet.SetBounds(0, 0, W, H);
-            songEditSheet.BringToFront();
-        }
-        if (newPlaylistMenu != null && newPlaylistMenu.Visible)
-        {
-            newPlaylistMenu.SetBounds(0, 0, W, H);
-            newPlaylistMenu.BringToFront();
-        }
-        if (createPlaylistOverlay != null && createPlaylistOverlay.Visible)
-        {
-            createPlaylistOverlay.SetBounds(0, 0, W, H);
-            createPlaylistOverlay.BringToFront();
-        }
-        if (sensitiveBackupOverlay != null && sensitiveBackupOverlay.Visible)
-        {
-            sensitiveBackupOverlay.SetBounds(0, 0, W, H);
-            sensitiveBackupOverlay.BringToFront();
-        }
-        if (playlistImportSheet != null && playlistImportSheet.Visible)
-        {
-            playlistImportSheet.SetBounds(0, 0, W, H);
-            playlistImportSheet.BringToFront();
-        }
+        LayoutVisibleOverlays(0, 0, W, H,
+            accountDialog, expressiveDrawer, equalizerSheet, sleepTimerOverlay,
+            downloadOverlay, playlistChooser, songDetailsSheet, songEditSheet,
+            newPlaylistMenu, createPlaylistOverlay, sensitiveBackupOverlay, playlistImportSheet);
         if (selectionMenuOverlay != null && !selectionMenuOverlay.IsDisposed && selectionMenuOverlay.Visible)
             selectionMenuOverlay.CloseOverlay(true);
-        if (editCoverOverlay != null && editCoverOverlay.Visible)
-        {
-            editCoverOverlay.SetBounds(0, 0, W, H);
-            editCoverOverlay.BringToFront();
-        }
-        if (editArtistAliasOverlay != null && editArtistAliasOverlay.Visible)
-        {
-            editArtistAliasOverlay.SetBounds(0, 0, W, H);
-            editArtistAliasOverlay.BringToFront();
-        }
-        if (pluginFieldEditOverlay != null && pluginFieldEditOverlay.Visible)
-        {
-            pluginFieldEditOverlay.SetBounds(0, 0, W, H);
-            pluginFieldEditOverlay.BringToFront();
-        }
-        if (pluginApplyOverlay != null && pluginApplyOverlay.Visible)
-        {
-            pluginApplyOverlay.SetBounds(0, 0, W, H);
-            pluginApplyOverlay.BringToFront();
-        }
-        if (addSongSheet != null && addSongSheet.Visible)
-        {
-            addSongSheet.SetBounds(0, 0, W, H);
-            addSongSheet.BringToFront();
-        }
+        LayoutVisibleOverlays(0, 0, W, H,
+            editCoverOverlay, editArtistAliasOverlay, pluginFieldEditOverlay, pluginApplyOverlay, addSongSheet);
         PositionTopNotifications(W, topY, topBottom);
         if (RecognitionDialog.IsOpen) RecognitionDialog.LayoutIfOpen(W, H, topY);
-        if (startupSplash != null && startupSplash.Visible)
-        {
-            startupSplash.SetBounds(0, topY, W, appH);
-            startupSplash.BringToFront();
-        }
-        if (closeConfirmOverlay != null && closeConfirmOverlay.Visible)
-        {
-            closeConfirmOverlay.SetBounds(0, 0, W, H);
-            closeConfirmOverlay.BringToFront();
-        }
-        if (uninstallConfirmOverlay != null && uninstallConfirmOverlay.Visible)
-        {
-            uninstallConfirmOverlay.SetBounds(0, 0, W, H);
-            uninstallConfirmOverlay.BringToFront();
-        }
-        if (mpvInstallOverlay != null && mpvInstallOverlay.Visible)
-        {
-            mpvInstallOverlay.SetBounds(0, 0, W, H);
-            mpvInstallOverlay.BringToFront();
-        }
-        if (wrappedOverlay != null && wrappedOverlay.Visible)
-        {
-            wrappedOverlay.SetBounds(0, topY, W, appH);
-            wrappedOverlay.BringToFront();
-        }
-        if (statsDateOverlay != null && statsDateOverlay.Visible)
-        {
-            statsDateOverlay.SetBounds(0, 0, W, H);
-            statsDateOverlay.BringToFront();
-        }
-        if (updateAvailableOverlay != null && updateAvailableOverlay.Visible)
-        {
-            updateAvailableOverlay.SetBounds(0, 0, W, H);
-            updateAvailableOverlay.BringToFront();
-        }
-        if (whatsNewSheet != null && whatsNewSheet.Visible)
-        {
-            whatsNewSheet.SetBounds(0, 0, W, H);
-            whatsNewSheet.BringToFront();
-        }
+        LayoutOverlayIfVisible(startupSplash, 0, topY, W, appH);
+        LayoutVisibleOverlays(0, 0, W, H,
+            closeConfirmOverlay, uninstallConfirmOverlay, fileDropOverlay, mpvInstallOverlay);
+        LayoutOverlayIfVisible(wrappedOverlay, 0, topY, W, appH);
+        LayoutVisibleOverlays(0, 0, W, H,
+            statsDateOverlay, updateAvailableOverlay, whatsNewSheet);
         if (cornerResizeGrip != null && !cornerResizeGrip.IsDisposed)
             cornerResizeGrip.SyncPosition(this);
         if (volumeBall != null && !volumeBall.IsDisposed)
             volumeBall.SyncPosition(this);
-        if (resizeOverlay != null && resizeOverlay.Visible)
-        {
-            resizeOverlay.SetBounds(0, 0, W, H);
-            resizeOverlay.BringToFront();
-        }
+        LayoutOverlayIfVisible(resizeOverlay, 0, 0, W, H);
 #if METROLIST_DEV
         LayoutDebugOverlay(W, topY);
 #endif
@@ -539,6 +420,20 @@ partial class AppWindow
         SyncTitleBarBackState();
 
         Invalidate();
+    }
+
+    static void LayoutOverlayIfVisible(Control c, int x, int y, int w, int h)
+    {
+        if (c == null || !c.Visible) return;
+        c.SetBounds(x, y, w, h);
+        c.BringToFront();
+    }
+
+    static void LayoutVisibleOverlays(int x, int y, int w, int h, params Control[] overlays)
+    {
+        if (overlays == null) return;
+        for (int i = 0; i < overlays.Length; i++)
+            LayoutOverlayIfVisible(overlays[i], x, y, w, h);
     }
 
     void PositionTopNotifications(int w, int topY, int topBottom)

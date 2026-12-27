@@ -160,13 +160,8 @@ sealed class UpdateAvailableOverlay : SheetOverlayBase
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        float rad = Dimensions.DpF(28f);
         RectangleF cardRf = new RectangleF(cr.X, cr.Y, cr.Width, cr.Height);
-        using (SolidBrush bg = new SolidBrush(M3Dialogs.ModalBg))
-            Gfx.FillRoundF(g, cardRf, rad, bg);
-        using (GraphicsPath p = Gfx.RoundF(new RectangleF(cardRf.X + 0.5f, cardRf.Y + 0.5f, cardRf.Width - 1f, cardRf.Height - 1f), rad))
-        using (Pen border = new Pen(Color.FromArgb(45, Theme.OutlineVariant), 1f))
-            g.DrawPath(border, p);
+        M3Dialogs.DrawModalSurface(g, cardRf, 0f, true);
 
         int pad = Dimensions.Dp(22);
         int innerW = cr.Width - pad * 2;
@@ -189,19 +184,10 @@ sealed class UpdateAvailableOverlay : SheetOverlayBase
         Txt.DrawWrapped(g, whatsNewText, Theme.Small, Color.FromArgb(215, Theme.Muted), new RectangleF(cr.X + pad, y, innerW, maxBodyH), StringTrimming.EllipsisWord);
 
         // Text action buttons (Not now / Update)
-        if (hoverBtn == 0 || pressedBtn == 0)
-        {
-            using (SolidBrush hb = new SolidBrush(Color.FromArgb(pressedBtn == 0 ? 34 : 18, Theme.Accent)))
-                Gfx.FillRoundF(g, notNowRect, notNowRect.Height * 0.5f, hb);
-        }
-        Txt.Draw(g, "Not now", Theme.BodyBold, Theme.Accent, notNowRect, 1);
-
-        if (hoverBtn == 1 || pressedBtn == 1)
-        {
-            using (SolidBrush hb = new SolidBrush(Color.FromArgb(pressedBtn == 1 ? 38 : 22, Theme.Accent)))
-                Gfx.FillRoundF(g, updateRect, updateRect.Height * 0.5f, hb);
-        }
-        Txt.Draw(g, "Update", Theme.BodyBold, Theme.Accent, updateRect, 1);
+        M3Buttons.DrawButton(g, notNowRect, "Not now", Theme.BodyBold, null, false,
+            M3ButtonStyle.Text, hoverBtn == 0 ? 1f : 0f, pressedBtn == 0 ? 1f : 0f, true);
+        M3Buttons.DrawButton(g, updateRect, "Update", Theme.BodyBold, null, false,
+            M3ButtonStyle.Text, hoverBtn == 1 ? 1f : 0f, pressedBtn == 1 ? 1f : 0f, true);
     }
 
     protected override void OnPaint(PaintEventArgs e)

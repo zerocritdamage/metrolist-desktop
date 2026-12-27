@@ -122,7 +122,13 @@ partial class AppWindow
                 Icon = IK.Share,
                 Title = "Export album",
                 Subtitle = "Save as CSV or M3U",
-                OnClick = delegate { CollectionExportDialog.Show(this, title ?? "Album", listTracks); }
+                KeepOpen = true,
+                OnClick = delegate
+                {
+                    if (CollectionExportDialog.Show(this, title ?? "Album", listTracks) == DialogResult.OK &&
+                        expressiveDrawer != null && expressiveDrawer.Visible)
+                        expressiveDrawer.CloseOverlay();
+                }
             });
             m.Groups.Add(gL);
         }
@@ -407,7 +413,13 @@ partial class AppWindow
                 Icon = IK.Share,
                 Title = "Export playlist",
                 Subtitle = "Save as CSV or M3U",
-                OnClick = delegate { CollectionExportDialog.Show(this, title, secTracks); }
+                KeepOpen = true,
+                OnClick = delegate
+                {
+                    if (CollectionExportDialog.Show(this, title, secTracks) == DialogResult.OK &&
+                        expressiveDrawer != null && expressiveDrawer.Visible)
+                        expressiveDrawer.CloseOverlay();
+                }
             });
             m.Groups.Add(gExp);
         }
@@ -419,6 +431,7 @@ partial class AppWindow
             {
                 Icon = IK.Image,
                 Title = "Edit playlist cover",
+                KeepOpen = true,
                 OnClick = delegate
                 {
                     Playlist plSnap = pl;
@@ -444,10 +457,18 @@ partial class AppWindow
             {
                 Icon = IK.Edit,
                 Title = "Rename playlist",
+                KeepOpen = true,
                 OnClick = delegate
                 {
                     string n = Dialogs.Prompt(this, "Rename playlist", "Playlist name", pl.Name);
-                    if (!string.IsNullOrEmpty(n)) { pl.Name = n; SavePlaylists(); RefreshList(true); }
+                    if (!string.IsNullOrEmpty(n))
+                    {
+                        pl.Name = n;
+                        SavePlaylists();
+                        RefreshList(true);
+                        if (expressiveDrawer != null && expressiveDrawer.Visible)
+                            expressiveDrawer.CloseOverlay();
+                    }
                 }
             });
             gManage.Items.Add(new DrawerActionItem
@@ -455,11 +476,11 @@ partial class AppWindow
                 Icon = IK.Delete,
                 Title = "Delete playlist",
                 Danger = true,
+                KeepOpen = true,
                 OnClick = delegate
                 {
-                    playlists.Remove(pl);
-                    SavePlaylists();
-                    RefreshList(true);
+                    if (DeletePlaylistWithSafePrompt(pl) && expressiveDrawer != null && expressiveDrawer.Visible)
+                        expressiveDrawer.CloseOverlay();
                 }
             });
             m.Groups.Add(gManage);

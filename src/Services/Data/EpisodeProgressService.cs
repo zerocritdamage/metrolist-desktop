@@ -27,11 +27,6 @@ static class EpisodeProgressService
         return Path.Combine(dir, "episode_progress.txt");
     }
 
-    static long NowUnix()
-    {
-        return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
-    }
-
     public static void Load()
     {
         lock (sync)
@@ -124,7 +119,7 @@ static class EpisodeProgressService
                 e.Completed = true;
             else if (posSec < e.DurationSec * 0.85 && posSec > 2.0 && forceSave)
                 e.Completed = false;
-            e.UpdatedUnix = NowUnix();
+            e.UpdatedUnix = Util.NowUnix();
 
             long nowTick = Environment.TickCount & 0x7fffffff;
             if (forceSave || Math.Abs(nowTick - lastWriteTick) >= 15000)
@@ -149,7 +144,7 @@ static class EpisodeProgressService
             e.Completed = completed;
             if (completed && e.DurationSec > 0) e.PositionSec = e.DurationSec;
             else if (!completed && e.PositionSec >= e.DurationSec * 0.92) e.PositionSec = 0.0;
-            e.UpdatedUnix = NowUnix();
+            e.UpdatedUnix = Util.NowUnix();
             SaveLocked();
         }
     }

@@ -92,7 +92,7 @@ class SearchBox : Control, IUiComponent
         quiet = true;
         tb.Text = s ?? "";
         quiet = false;
-        Invalidate();
+        if (Visible) Invalidate();
     }
     public void FocusInput() { tb.Focus(); tb.SelectAll(); }
 

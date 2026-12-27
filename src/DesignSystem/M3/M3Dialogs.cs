@@ -110,6 +110,8 @@ sealed class M3ModalHostOverlay : SheetOverlayBase
 
     readonly AppWindow ownerHost;
     readonly M3DialogForm content;
+    readonly bool showHeaderClose;
+    Bitmap contentSnap;
     Rectangle cardRect, closeRect;
     bool hoverClose;
     bool pressClose, pressOutside;
@@ -146,6 +148,27 @@ sealed class M3ModalHostOverlay : SheetOverlayBase
         activeModals.Remove(this);
     }
 
+    static bool HasCancelOrCloseButton(Control root)
+    {
+        if (root == null) return false;
+        for (int i = 0; i < root.Controls.Count; i++)
+        {
+            Control ch = root.Controls[i];
+            if (ch == null) continue;
+            FlatBtn fb = ch as FlatBtn;
+            if (fb != null)
+            {
+                string txt = (fb.Text ?? "").Trim();
+                if (string.Equals(txt, "Cancel", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(txt, "Close", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            if (ch.Controls.Count > 0 && HasCancelOrCloseButton(ch))
+                return true;
+        }
+        return false;
+    }
+
     public M3ModalHostOverlay(AppWindow host, M3DialogForm dlg)
     {
         ownerHost = host;
@@ -169,6 +192,8 @@ sealed class M3ModalHostOverlay : SheetOverlayBase
             content.Visible = false;
             Controls.Add(content);
         }
+        bool? closeOv = content != null ? content.ShowHeaderCloseOverride : null;
+        showHeaderClose = closeOv.HasValue ? closeOv.Value : (content == null || !HasCancelOrCloseButton(content));
     }
 
     void ComputeRects(int yOff)
@@ -185,11 +210,59 @@ sealed class M3ModalHostOverlay : SheetOverlayBase
         cardRect = new Rectangle(cx, cy, cardW, cardH);
 
         int cSz = Dimensions.Dp(32);
-        closeRect = new Rectangle(cardRect.Right - Dimensions.Dp(12) - cSz, cardRect.Y + (hh - cSz) / 2, cSz, cSz);
+        closeRect = showHeaderClose
+            ? new Rectangle(cardRect.Right - Dimensions.Dp(12) - cSz, cardRect.Y + (hh - cSz) / 2, cSz, cSz)
+            : Rectangle.Empty;
         if (content != null && !content.IsDisposed)
         {
             Rectangle target = new Rectangle(cardRect.X + sp, cardRect.Y + hh, Math.Max(120, cardW - sp * 2), Math.Max(60, cardH - hh - bp));
             if (content.Bounds != target) content.Bounds = target;
+        }
+    }
+
+    void DisposeContentSnap()
+    {
+        if (contentSnap != null)
+        {
+            contentSnap.Dispose();
+            contentSnap = null;
+        }
+    }
+
+    static void EnsureHandlesRecursive(Control c)
+    {
+        if (c == null || c.IsDisposed) return;
+        if (!c.IsHandleCreated)
+        {
+            IntPtr h = c.Handle;
+            if (h == IntPtr.Zero) return;
+        }
+        for (int i = 0; i < c.Controls.Count; i++)
+            EnsureHandlesRecursive(c.Controls[i]);
+    }
+
+    void CaptureContentSnapshot()
+    {
+        DisposeContentSnap();
+        if (content == null || content.IsDisposed || content.Width <= 0 || content.Height <= 0) return;
+        bool wasVis = content.Visible;
+        try
+        {
+            if (!wasVis) content.Visible = true;
+            content.PerformLayout();
+            EnsureHandlesRecursive(content);
+            Bitmap snap = new Bitmap(content.Width, content.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            content.DrawToBitmap(snap, new Rectangle(0, 0, snap.Width, snap.Height));
+            contentSnap = snap;
+        }
+        catch
+        {
+            DisposeContentSnap();
+        }
+        finally
+        {
+            if (!wasVis && content != null && !content.IsDisposed)
+                content.Visible = false;
         }
     }
 
@@ -198,6 +271,7 @@ sealed class M3ModalHostOverlay : SheetOverlayBase
         if (!activeModals.Contains(this)) activeModals.Add(this);
         CaptureHostBackdrop(host);
         ComputeRects(0);
+        CaptureContentSnapshot();
         AnimateSheetOpen("m3dlg", 0f, 170, delegate
         {
             if (IsDisposed || closing || finished || dismissing) return;
@@ -207,6 +281,7 @@ sealed class M3ModalHostOverlay : SheetOverlayBase
                 content.Visible = true;
                 content.RaiseInAppShown();
             }
+            DisposeContentSnap();
             Invalidate();
         });
     }
@@ -218,9 +293,15 @@ sealed class M3ModalHostOverlay : SheetOverlayBase
         dismissing = true;
         result = r;
         dismissStartTick = Environment.TickCount;
+        bool willAnimate = !immediate && Visible && sheetAnim > 0.01f;
+        if (willAnimate) CaptureContentSnapshot();
         if (content != null && !content.IsDisposed) content.Visible = false;
-        if (!Visible || sheetAnim <= 0.01f) immediate = true;
-        AnimateSheetClose("m3dlg", 140, immediate, false, delegate { finished = true; });
+        if (!willAnimate) immediate = true;
+        AnimateSheetClose("m3dlg", 140, immediate, false, delegate
+        {
+            DisposeContentSnap();
+            finished = true;
+        });
     }
 
     public void CheckDismissTimeout()
@@ -251,7 +332,7 @@ sealed class M3ModalHostOverlay : SheetOverlayBase
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (closing || dismissing) return;
-        bool nextClose = closeRect.Contains(e.Location);
+        bool nextClose = !closeRect.IsEmpty && closeRect.Contains(e.Location);
         bool outside = !cardRect.Contains(e.Location) && content != null && content.AllowEscapeClose;
         Cursor = (nextClose || outside) ? AppCursors.Hand : AppCursors.Default;
         if (nextClose != hoverClose) { hoverClose = nextClose; Invalidate(closeRect); }
@@ -263,14 +344,14 @@ sealed class M3ModalHostOverlay : SheetOverlayBase
         Cursor = AppCursors.Default;
         pressClose = false;
         pressOutside = false;
-        if (hoverClose) { hoverClose = false; Invalidate(closeRect); }
+        if (hoverClose) { hoverClose = false; if (!closeRect.IsEmpty) Invalidate(closeRect); }
         base.OnMouseLeave(e);
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         if (e.Button != MouseButtons.Left || closing || dismissing) return;
-        pressClose = closeRect.Contains(e.Location);
+        pressClose = !closeRect.IsEmpty && closeRect.Contains(e.Location);
         pressOutside = !pressClose && !cardRect.Contains(e.Location) && content != null && content.AllowEscapeClose;
         base.OnMouseDown(e);
     }
@@ -283,7 +364,7 @@ sealed class M3ModalHostOverlay : SheetOverlayBase
         pressOutside = false;
         if (e.Button == MouseButtons.Left && !closing && !dismissing)
         {
-            if (wasClose && closeRect.Contains(e.Location))
+            if (wasClose && !closeRect.IsEmpty && closeRect.Contains(e.Location))
             {
                 Dismiss(DialogResult.Cancel, false);
                 return;
@@ -304,7 +385,11 @@ sealed class M3ModalHostOverlay : SheetOverlayBase
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) activeModals.Remove(this);
+        if (disposing)
+        {
+            DisposeContentSnap();
+            activeModals.Remove(this);
+        }
         base.Dispose(disposing);
     }
 
@@ -324,18 +409,40 @@ sealed class M3ModalHostOverlay : SheetOverlayBase
         M3Dialogs.DrawModalSurface(g, cr, t, true);
 
         int padX = Dimensions.Dp(20);
-        RectangleF hdrRc = new RectangleF(cr.X + padX, cr.Y, Math.Max(40f, cr.Width - padX - Dimensions.Dp(48)), HeaderH);
+        bool showClose = !closeRect.IsEmpty && showHeaderClose;
+        float hdrW = Math.Max(40f, cr.Width - padX - (showClose ? Dimensions.Dp(48) : padX));
+        RectangleF hdrRc = new RectangleF(cr.X + padX, cr.Y, hdrW, HeaderH);
         string title = content != null ? (content.Text ?? "") : "";
         Txt.Draw(g, title, HeaderFont, Theme.Text, hdrRc, 0);
 
-        Rectangle crIcon = new Rectangle(closeRect.X, closeRect.Y + yOff, closeRect.Width, closeRect.Height);
-        if (hoverClose)
-            using (SolidBrush hb = new SolidBrush(Theme.Hover(M3Dialogs.ModalBg, Theme.Text, 0.10f)))
-                g.FillEllipse(hb, crIcon);
-        float icoSz = Dimensions.DpF(18f);
-        MaterialIcons.Draw(g, "close",
-            new RectangleF(crIcon.X + (crIcon.Width - icoSz) * 0.5f, crIcon.Y + (crIcon.Height - icoSz) * 0.5f, icoSz, icoSz),
-            hoverClose ? Theme.Text : Theme.Muted);
+        if (showClose)
+        {
+            Rectangle crIcon = new Rectangle(closeRect.X, closeRect.Y + yOff, closeRect.Width, closeRect.Height);
+            if (hoverClose)
+                using (SolidBrush hb = new SolidBrush(Theme.Hover(M3Dialogs.ModalBg, Theme.Text, 0.10f)))
+                    g.FillEllipse(hb, crIcon);
+            float icoSz = Dimensions.DpF(18f);
+            MaterialIcons.Draw(g, "close",
+                new RectangleF(crIcon.X + (crIcon.Width - icoSz) * 0.5f, crIcon.Y + (crIcon.Height - icoSz) * 0.5f, icoSz, icoSz),
+                hoverClose ? Theme.Text : Theme.Muted);
+        }
+
+        if (contentSnap != null && (content == null || !content.Visible))
+        {
+            GraphicsState snapSt = g.Save();
+            try
+            {
+                using (GraphicsPath clipPath = Gfx.RoundF(cr, M3Dialogs.CornerRadiusPx))
+                {
+                    g.SetClip(clipPath, CombineMode.Intersect);
+                    g.DrawImageUnscaled(contentSnap, cardRect.X + SidePad, cardRect.Y + HeaderH + yOff);
+                }
+            }
+            finally
+            {
+                g.Restore(snapSt);
+            }
+        }
     }
 }
 
@@ -347,6 +454,7 @@ class M3DialogForm : Form
 
     protected virtual bool CloseOnEscape { get { return true; } }
     internal bool AllowEscapeClose { get { return CloseOnEscape; } }
+    internal bool? ShowHeaderCloseOverride = null;
     protected IWin32Window ModalOwner { get { return FindForm() ?? (IWin32Window)this; } }
 
     public M3DialogForm(string title, int widthPx, int heightPx)
@@ -553,8 +661,8 @@ class M3DialogForm : Form
         string bodyText = message ?? "";
         int topY = inApp ? Dimensions.Dp(8) : pad;
         if (!inApp) topY += Dimensions.Dp(28) + Dimensions.Dp(8);
-        int bodyH = Math.Max(Dimensions.Dp(36), Math.Min(Dimensions.Dp(260),
-            Txt.MeasureWrappedHeight(bodyText, Theme.Body, innerW, Dimensions.Dp(36)) + Dimensions.Dp(4)));
+        int bodyH = Math.Max(Dimensions.Dp(36), Math.Min(Dimensions.Dp(300),
+            TextRenderer.MeasureText(bodyText, Theme.Body, new Size(innerW, 10000), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height + Dimensions.Dp(6)));
         int btnH = Dimensions.Dp(36);
         int botPad = Dimensions.Dp(16);
         int dlgH = topY + bodyH + Dimensions.Dp(16) + btnH + botPad;
@@ -563,6 +671,26 @@ class M3DialogForm : Form
         {
             int curW = f.ClientSize.Width;
             int curInnerW = curW - pad * 2;
+            if (curInnerW < innerW && curInnerW > 40)
+            {
+                int reBodyH = Math.Max(Dimensions.Dp(36), Math.Min(Dimensions.Dp(300),
+                    TextRenderer.MeasureText(bodyText, Theme.Body, new Size(curInnerW, 10000), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height + Dimensions.Dp(6)));
+                if (reBodyH > bodyH)
+                {
+                    bodyH = reBodyH;
+                    int wantH = topY + bodyH + Dimensions.Dp(16) + btnH + botPad;
+                    AppWindow host = M3Dialogs.ResolveAppWindow(owner);
+                    int maxH = (host != null && !host.IsDisposed && host.ClientSize.Height > 0)
+                        ? Math.Max(Dimensions.Dp(120), host.ClientSize.Height - Dimensions.Dp(80))
+                        : wantH;
+                    if (wantH > maxH)
+                    {
+                        wantH = maxH;
+                        bodyH = Math.Max(Dimensions.Dp(36), wantH - topY - Dimensions.Dp(16) - btnH - botPad);
+                    }
+                    f.ClientSize = new Size(curW, wantH);
+                }
+            }
             if (!inApp)
             {
                 Label lblTitle = new Label();

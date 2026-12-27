@@ -118,7 +118,13 @@ partial class AppWindow
         {
             Icon = IK.Share,
             Title = "Export playlist",
-            OnClick = delegate { CollectionExportDialog.Show(this, capTitle, trCopy); }
+            KeepOpen = true,
+            OnClick = delegate
+            {
+                if (CollectionExportDialog.Show(this, capTitle, trCopy) == DialogResult.OK &&
+                    expressiveDrawer != null && expressiveDrawer.Visible)
+                    expressiveDrawer.CloseOverlay();
+            }
         });
         m.Groups.Add(gExp);
 
@@ -137,29 +143,7 @@ partial class AppWindow
 
         if (string.Equals(capKey, "uploaded", StringComparison.OrdinalIgnoreCase))
         {
-            DrawerActionGroup gUp = new DrawerActionGroup();
-            gUp.Items.Add(new DrawerActionItem
-            {
-                Icon = IK.Folder,
-                Title = "Add music folder...",
-                OnClick = delegate { AddFolderDialog(); }
-            });
-            gUp.Items.Add(new DrawerActionItem
-            {
-                Icon = IK.Note,
-                Title = "Add audio files...",
-                OnClick = delegate { AddAudioFilesDialog(); }
-            });
-            if (folders.Count > 0)
-            {
-                gUp.Items.Add(new DrawerActionItem
-                {
-                    Icon = IK.Sparkle,
-                    Title = "Manage watched folders (" + folders.Count + ")",
-                    OnClick = delegate { OpenManageLocalFoldersDrawer(); }
-                });
-            }
-            m.Groups.Add(gUp);
+            m.Groups.Add(BuildUploadedActionsGroup());
         }
 
         if (userPl != null)
@@ -169,6 +153,7 @@ partial class AppWindow
             {
                 Icon = IK.Edit,
                 Title = "Rename playlist",
+                KeepOpen = true,
                 OnClick = delegate
                 {
                     string nn = Dialogs.Prompt(this, "Rename playlist", "Playlist name:", userPl.Name);
@@ -199,6 +184,8 @@ partial class AppWindow
                         if (!string.IsNullOrEmpty(userPl.RemoteBrowseId) && CanSyncWritesToYouTube())
                             MetrolistBrowse.SyncRenamePlaylistAsync(userPl.RemoteBrowseId, newName, null);
                         RefreshList(true);
+                        if (expressiveDrawer != null && expressiveDrawer.Visible)
+                            expressiveDrawer.CloseOverlay();
                     }
                 }
             });
@@ -207,7 +194,12 @@ partial class AppWindow
                 Icon = IK.Delete,
                 Title = "Delete playlist",
                 Danger = true,
-                OnClick = delegate { DeletePlaylistWithSafePrompt(userPl); }
+                KeepOpen = true,
+                OnClick = delegate
+                {
+                    if (DeletePlaylistWithSafePrompt(userPl) && expressiveDrawer != null && expressiveDrawer.Visible)
+                        expressiveDrawer.CloseOverlay();
+                }
             });
             m.Groups.Add(gPl);
         }

@@ -40,12 +40,12 @@ static partial class KuromojiTokenizer
                 byte[] rawBase = ReadExactBytes(bs, baseCheckSize * 4);
                 int[] baseArr = new int[baseCheckSize];
                 for (int i = 0; i < baseCheckSize; i++)
-                    baseArr[i] = ReadInt32BE(rawBase, i * 4);
+                    baseArr[i] = (int)Util.ReadU32BE(rawBase, i * 4);
 
                 byte[] rawCheck = ReadExactBytes(bs, baseCheckSize * 4);
                 int[] checkArr = new int[baseCheckSize];
                 for (int i = 0; i < baseCheckSize; i++)
-                    checkArr[i] = ReadInt32BE(rawCheck, i * 4);
+                    checkArr[i] = (int)Util.ReadU32BE(rawCheck, i * 4);
 
                 byte[] rawTail = ReadExactBytes(bs, tailSize * 2);
                 char[] tailArr = new char[tailSize];
@@ -117,7 +117,7 @@ static partial class KuromojiTokenizer
         {
             int metaOff = i * 4 + 4;
             if (metaOff < 0 || metaOff + 4 > buf.Length) return "*";
-            int addr = ReadInt32BE(buf, metaOff);
+            int addr = (int)Util.ReadU32BE(buf, metaOff);
             if (addr < 0 || addr + 2 > buf.Length) return "*";
             int len = (ushort)ReadInt16BE(buf, addr);
             if (len == 0) return "";
@@ -180,9 +180,9 @@ static partial class KuromojiTokenizer
             using (BufferedStream bs = new BufferedStream(fs, 65536))
                 buf = ReadByteBuffer(bs);
 
-            tokenInfoCount = ReadInt32BE(buf, 8);
-            posInfoCount = ReadInt32BE(buf, 12);
-            featureCount = ReadInt32BE(buf, 16);
+            tokenInfoCount = (int)Util.ReadU32BE(buf, 8);
+            posInfoCount = (int)Util.ReadU32BE(buf, 12);
+            featureCount = (int)Util.ReadU32BE(buf, 16);
             entrySize = tokenInfoCount * 2 + posInfoCount + featureCount * 4;
 
             stringValues = new StringValueMapBuffer(Path.Combine(dir, "tokenInfoFeaturesMap.bin"));
@@ -208,7 +208,7 @@ static partial class KuromojiTokenizer
                     int fId = buf[p + tokenInfoCount * 2 + field];
                     return posValues.Get(fId);
                 }
-                int strId = ReadInt32BE(buf, p + tokenInfoCount * 2 + posInfoCount + (field - posInfoCount) * 4);
+                int strId = (int)Util.ReadU32BE(buf, p + tokenInfoCount * 2 + posInfoCount + (field - posInfoCount) * 4);
                 return stringValues.Get(strId);
             }
             else
@@ -219,7 +219,7 @@ static partial class KuromojiTokenizer
                     int fId = ReadInt16BE(buf, p + (3 + field) * 2);
                     return posValues.Get(fId);
                 }
-                int strId = ReadInt32BE(buf, p + tokenInfoCount * 2 + (field - posLen) * 4);
+                int strId = (int)Util.ReadU32BE(buf, p + tokenInfoCount * 2 + (field - posLen) * 4);
                 return stringValues.Get(strId);
             }
         }

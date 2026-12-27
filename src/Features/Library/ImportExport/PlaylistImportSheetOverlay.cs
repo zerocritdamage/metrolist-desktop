@@ -616,10 +616,8 @@ class PlaylistImportSheetOverlay : SheetOverlayBase
         Txt.Draw(g, SubtitleForMode(), Theme.Small, Theme.Muted,
             new RectangleF(sheetRect.X + pad, sheetRect.Y + Dimensions.Dp(58), sheetRect.Width - pad * 2, Dimensions.Dp(20)), 0);
 
-        Color priBg = (hoverId == 1 && !importing) ? Theme.Hover(Theme.Accent, Theme.OnAccent, 0.12f) : Theme.Accent;
-        using (SolidBrush pb = new SolidBrush(priBg))
-            Gfx.FillRoundF(g, new RectangleF(primaryBtnRect.X, primaryBtnRect.Y, primaryBtnRect.Width, primaryBtnRect.Height), primaryBtnRect.Height * 0.5f, pb);
-        Txt.Draw(g, PrimaryButtonLabel(), Theme.BodyBold, Theme.OnAccent, primaryBtnRect, 1);
+        M3Buttons.DrawButton(g, primaryBtnRect, PrimaryButtonLabel(), Theme.BodyBold, null, false,
+            M3ButtonStyle.Filled, hoverId == 1 ? 1f : 0f, 0f, !importing);
 
         int divY = primaryBtnRect.Bottom + Dimensions.Dp(17);
         int orW = Dimensions.Dp(28);
@@ -636,12 +634,8 @@ class PlaylistImportSheetOverlay : SheetOverlayBase
         using (GraphicsPath igp = Gfx.RoundF(inRf, inputPillRect.Height * 0.5f))
             g.DrawPath(ip, igp);
 
-        if (hoverId == 2 && !importing)
-        {
-            using (SolidBrush pb = new SolidBrush(Color.FromArgb(24, Theme.Accent)))
-                Gfx.FillRoundF(g, new RectangleF(pasteRect.X, pasteRect.Y, pasteRect.Width, pasteRect.Height), pasteRect.Height * 0.5f, pb);
-        }
-        Txt.Draw(g, "Paste", Theme.BodyBold, importing ? Theme.Muted : Theme.Accent, pasteRect, 1);
+        M3Buttons.DrawButton(g, pasteRect, "Paste", Theme.BodyBold, null, false,
+            M3ButtonStyle.Text, hoverId == 2 ? 1f : 0f, 0f, !importing);
 
         if (importing || !string.IsNullOrEmpty(statusText))
         {
@@ -661,13 +655,8 @@ class PlaylistImportSheetOverlay : SheetOverlayBase
         }
 
         bool ready = CanStartImport();
-        Color stFill = ready
-            ? (hoverId == 3 ? Theme.Hover(Theme.Accent, Theme.OnAccent, 0.12f) : Theme.Accent)
-            : Theme.SurfaceContainerHighest;
-        Color stFg = ready ? Theme.OnAccent : Color.FromArgb(120, Theme.Muted);
-        using (SolidBrush sb = new SolidBrush(stFill))
-            Gfx.FillRoundF(g, new RectangleF(startBtnRect.X, startBtnRect.Y, startBtnRect.Width, startBtnRect.Height), startBtnRect.Height * 0.5f, sb);
-        Txt.Draw(g, importing ? "Importing..." : "Start import", Theme.BodyBold, stFg, startBtnRect, 1);
+        M3Buttons.DrawButton(g, startBtnRect, importing ? "Importing..." : "Start import", Theme.BodyBold, null, false,
+            M3ButtonStyle.Filled, hoverId == 3 ? 1f : 0f, 0f, ready);
 
         if (!tbInput.Visible)
         {

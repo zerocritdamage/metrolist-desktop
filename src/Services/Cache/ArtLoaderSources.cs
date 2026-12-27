@@ -520,7 +520,68 @@ static partial class ArtLoader
         catch { data = null; }
         if (data == null) data = SidecarArt(path);
         if (data == null) data = FolderArt(System.IO.Path.GetDirectoryName(path));
+        if (data == null) data = CachedLocalArt(path);
+        if (data == null)
+        {
+            string mapped = null;
+            string mappedUrl = null;
+            lock (sync)
+            {
+                if (customThumbUrls.TryGetValue(path, out mapped) && !string.IsNullOrEmpty(mapped) && mapped.StartsWith("yt:", StringComparison.Ordinal))
+                    customThumbUrls.TryGetValue(mapped, out mappedUrl);
+            }
+            if (!string.IsNullOrEmpty(mapped))
+            {
+                if (mapped.StartsWith("yt:", StringComparison.Ordinal))
+                {
+                    if (!string.IsNullOrEmpty(mappedUrl) && mappedUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                        data = UrlArt(mappedUrl, large);
+                    if (data == null)
+                        data = OnlineArt(mapped.Substring(3), large);
+                }
+                else if (mapped.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                {
+                    data = UrlArt(mapped, large);
+                }
+            }
+        }
         return data;
+    }
+
+    static string GetLocalCoverCachePath(string audioPath)
+    {
+        string name = (System.IO.Path.GetFileName(audioPath) ?? "").Trim().ToLowerInvariant();
+        if (name.Length == 0) return null;
+        string hex;
+        using (System.Security.Cryptography.MD5 md5 = System.Security.Cryptography.MD5.Create())
+            hex = BitConverter.ToString(md5.ComputeHash(Encoding.UTF8.GetBytes(name))).Replace("-", "");
+        return System.IO.Path.Combine(ThumbDir(), "loc_" + hex + ".jpg");
+    }
+
+    public static void SaveLocalCoverCache(string audioPath, byte[] jpegBytes)
+    {
+        if (string.IsNullOrEmpty(audioPath) || jpegBytes == null || jpegBytes.Length <= 128) return;
+        try
+        {
+            string f = GetLocalCoverCachePath(audioPath);
+            if (string.IsNullOrEmpty(f)) return;
+            File.WriteAllBytes(f, jpegBytes);
+            InvalidateKey(audioPath);
+        }
+        catch { }
+    }
+
+    static byte[] CachedLocalArt(string audioPath)
+    {
+        if (string.IsNullOrEmpty(audioPath)) return null;
+        try
+        {
+            string f = GetLocalCoverCachePath(audioPath);
+            if (!string.IsNullOrEmpty(f) && File.Exists(f) && new FileInfo(f).Length < 8 * 1024 * 1024)
+                return File.ReadAllBytes(f);
+        }
+        catch { }
+        return null;
     }
 
     static byte[] SidecarArt(string audioPath)
@@ -565,27 +626,14 @@ static partial class ArtLoader
         return null;
     }
 
-    static int BE32(byte[] b, int o) { return (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]; }
     static long BE64(byte[] b, int o)
     {
-        uint hi = (uint)((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]);
-        uint lo = (uint)((b[o + 4] << 24) | (b[o + 5] << 16) | (b[o + 6] << 8) | b[o + 7]);
+        uint hi = Util.ReadU32BE(b, o);
+        uint lo = Util.ReadU32BE(b, o + 4);
         return ((long)hi << 32) | lo;
     }
     static int LE32(byte[] b, int o) { return b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24); }
     static int SyncSafe(byte[] b, int o) { return (b[o] << 21) | (b[o + 1] << 14) | (b[o + 2] << 7) | b[o + 3]; }
-
-    static bool ReadFully(Stream s, byte[] buf, int n)
-    {
-        int r = 0;
-        while (r < n)
-        {
-            int k = s.Read(buf, r, n - r);
-            if (k <= 0) return false;
-            r += k;
-        }
-        return true;
-    }
 
     static byte[] RemoveUnsync(byte[] b, int start, int count)
     {

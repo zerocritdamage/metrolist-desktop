@@ -126,13 +126,24 @@ partial class AppWindow
             rows.Add(new Row { T = t, CardGroupStyle = 1 });
 
         countText = "";
-        list.EmptyText = "";
+        list.EmptyText = (colPlaylist != null && totalCount == 0)
+            ? "No songs yet \u2014 tap + or drag & drop audio files here"
+            : "";
     }
 
     void OpenAddSongSheet()
     {
         if (colPlaylist == null) return;
         EnsureAddSongSheet().ShowSheet(this, colPlaylist.Paths);
+    }
+
+    static void SortTrackGroups(List<KeyValuePair<string, List<Track>>> entries, bool sortByName, bool desc, StringComparer cmp)
+    {
+        entries.Sort(delegate(KeyValuePair<string, List<Track>> a, KeyValuePair<string, List<Track>> b)
+        {
+            if (sortByName) return desc ? cmp.Compare(b.Key, a.Key) : cmp.Compare(a.Key, b.Key);
+            return desc ? b.Value.Count.CompareTo(a.Value.Count) : a.Value.Count.CompareTo(b.Value.Count);
+        });
     }
 
     void BuildLibraryRows(List<Row> rows, string q, Func<Track, bool> match, StringComparer cmp, out string countText)
@@ -355,10 +366,7 @@ partial class AppWindow
             }
 
             List<KeyValuePair<string, List<Track>>> artistEntries = new List<KeyValuePair<string, List<Track>>>(byArtist);
-            if (effSortIdx == 1)
-                artistEntries.Sort(delegate(KeyValuePair<string, List<Track>> a, KeyValuePair<string, List<Track>> b) { return librarySortDesc ? cmp.Compare(b.Key, a.Key) : cmp.Compare(a.Key, b.Key); });
-            else
-                artistEntries.Sort(delegate(KeyValuePair<string, List<Track>> a, KeyValuePair<string, List<Track>> b) { return librarySortDesc ? b.Value.Count.CompareTo(a.Value.Count) : a.Value.Count.CompareTo(b.Value.Count); });
+            SortTrackGroups(artistEntries, effSortIdx == 1, librarySortDesc, cmp);
 
             Dictionary<string, SyncedArtistInfo> syncedById = new Dictionary<string, SyncedArtistInfo>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, SyncedArtistInfo> syncedByName = new Dictionary<string, SyncedArtistInfo>(StringComparer.OrdinalIgnoreCase);
@@ -472,10 +480,7 @@ partial class AppWindow
             }
 
             List<KeyValuePair<string, List<Track>>> albumEntries = new List<KeyValuePair<string, List<Track>>>(byAlbum);
-            if (effSortIdx == 1)
-                albumEntries.Sort(delegate(KeyValuePair<string, List<Track>> a, KeyValuePair<string, List<Track>> b) { return librarySortDesc ? cmp.Compare(b.Key, a.Key) : cmp.Compare(a.Key, b.Key); });
-            else
-                albumEntries.Sort(delegate(KeyValuePair<string, List<Track>> a, KeyValuePair<string, List<Track>> b) { return librarySortDesc ? b.Value.Count.CompareTo(a.Value.Count) : a.Value.Count.CompareTo(b.Value.Count); });
+            SortTrackGroups(albumEntries, effSortIdx == 1, librarySortDesc, cmp);
 
             Dictionary<string, SyncedAlbumInfo> syncedAlbumByTitle = new Dictionary<string, SyncedAlbumInfo>(StringComparer.OrdinalIgnoreCase);
             HashSet<SyncedAlbumInfo> matchedSyncedAlbums = new HashSet<SyncedAlbumInfo>();

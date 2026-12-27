@@ -177,21 +177,12 @@ class SensitiveBackupOverlay : SheetOverlayBase
                 new RectangleF(cardRect.X + pad, cardRect.Y + Dimensions.Dp(62), cardRect.Width - pad * 2, Dimensions.Dp(132)), sf);
         }
 
-        if (hoverBtn == 0)
-        {
-            using (SolidBrush hb = new SolidBrush(Color.FromArgb(24, Theme.Text)))
-                Gfx.FillRoundF(g, new RectangleF(cancelRect.X, cancelRect.Y, cancelRect.Width, cancelRect.Height), cancelRect.Height * 0.5f, hb);
-        }
-        Txt.Draw(g, "Cancel", Theme.BodyBold, Theme.Text, cancelRect, 1);
+        M3Buttons.DrawButton(g, cancelRect, "Cancel", Theme.BodyBold, null, false,
+            Color.Transparent, Theme.Text, Color.Transparent, -1f, 0f, hoverBtn == 0 ? 1f : 0f, 0f, true, false);
 
         string okLabel = countdown > 0 ? ("Back up (" + countdown + ")") : "Back up";
-        if (countdown <= 0 && hoverBtn == 1)
-        {
-            using (SolidBrush hb = new SolidBrush(Color.FromArgb(24, Theme.Accent)))
-                Gfx.FillRoundF(g, new RectangleF(confirmRect.X, confirmRect.Y, confirmRect.Width, confirmRect.Height), confirmRect.Height * 0.5f, hb);
-        }
-        Color okCol = countdown <= 0 ? Theme.Accent : Color.FromArgb(115, Theme.Muted);
-        Txt.Draw(g, okLabel, Theme.BodyBold, okCol, confirmRect, 1);
+        M3Buttons.DrawButton(g, confirmRect, okLabel, Theme.BodyBold, null, false,
+            M3ButtonStyle.Text, countdown <= 0 && hoverBtn == 1 ? 1f : 0f, 0f, countdown <= 0);
     }
 }
 

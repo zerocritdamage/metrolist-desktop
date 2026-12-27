@@ -281,12 +281,28 @@ partial class AppWindow
         list.LibraryFabClicked = delegate
         {
             if (view == ViewKind.Stats) { if (statsShareAction != null) statsShareAction(); return; }
-            if (view == ViewKind.Collection && colPlaylist != null) OpenAddSongSheet();
+            Rectangle anchor = !list.LibraryFabBounds.IsEmpty
+                ? RectangleToClient(list.RectangleToScreen(list.LibraryFabBounds))
+                : new Rectangle(Math.Max(12, ClientSize.Width - Dimensions.Dp(164)), Math.Max(60, ClientSize.Height - Dimensions.Dp(180)), Dimensions.Dp(148), Dimensions.Dp(50));
+            if (view == ViewKind.Collection && colPlaylist != null)
+            {
+                Playlist targetPl = colPlaylist;
+                if (string.IsNullOrEmpty(targetPl.RemoteBrowseId))
+                {
+                    List<NewPlaylistMenuOverlay.MenuOption> opts = new List<NewPlaylistMenuOverlay.MenuOption>
+                    {
+                        new NewPlaylistMenuOverlay.MenuOption { Label = "Add online song", OnClick = OpenAddSongSheet },
+                        new NewPlaylistMenuOverlay.MenuOption { Label = "Add local songs", OnClick = delegate { AddLocalFilesToPlaylistDialog(targetPl); } }
+                    };
+                    EnsureNewPlaylistMenu().ShowMenu(this, anchor, opts);
+                }
+                else
+                {
+                    OpenAddSongSheet();
+                }
+            }
             else
             {
-                Rectangle anchor = !list.LibraryFabBounds.IsEmpty
-                    ? RectangleToClient(list.RectangleToScreen(list.LibraryFabBounds))
-                    : new Rectangle(Math.Max(12, ClientSize.Width - Dimensions.Dp(164)), Math.Max(60, ClientSize.Height - Dimensions.Dp(180)), Dimensions.Dp(148), Dimensions.Dp(50));
                 EnsureNewPlaylistMenu().ShowMenu(this, anchor);
             }
         };
@@ -661,9 +677,13 @@ partial class AppWindow
                 PlayIndex(idx);
             }
         };
-        queueSidebar.Reordered = delegate(int fromIdx, int insertBeforeIdx, bool aboveAp)
+        queueSidebar.ReorderStep = delegate(int fromIdx, int toIdx, bool aboveAp)
         {
-            ReorderQueue(fromIdx, insertBeforeIdx, aboveAp, false);
+            MoveQueueTrackLive(fromIdx, toIdx, aboveAp);
+        };
+        queueSidebar.ReorderFinished = delegate(int origFromIdx, int finalIdx, bool aboveAp)
+        {
+            CommitQueueReorder(origFromIdx, finalIdx, aboveAp);
         };
         queueSidebar.TrackSwipeRemoved = delegate(int qi)
         {

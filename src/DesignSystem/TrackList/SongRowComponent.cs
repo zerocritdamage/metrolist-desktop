@@ -164,4 +164,23 @@ static class SongRowComponent
         }
         return new RectangleF(artRect.X, artRect.Y, artRect.Width, artRect.Height);
     }
+
+    public static void DrawDragGrip(Graphics g, float cx, float cy, Color col)
+    {
+        float dotD = Dimensions.DpF(2.5f);
+        float colGap = Dimensions.DpF(5.2f);
+        float rowGap = Dimensions.DpF(5.2f);
+        using (SolidBrush db = new SolidBrush(col))
+        {
+            for (int c = 0; c < 2; c++)
+            {
+                float dx = cx + (c == 0 ? -colGap * 0.5f : colGap * 0.5f) - dotD * 0.5f;
+                for (int rr = -1; rr <= 1; rr++)
+                {
+                    float dy = cy + rr * rowGap - dotD * 0.5f;
+                    g.FillEllipse(db, dx, dy, dotD, dotD);
+                }
+            }
+        }
+    }
 }

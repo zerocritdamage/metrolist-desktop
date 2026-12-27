@@ -477,14 +477,10 @@ class AccountDialogOverlay : SheetOverlayBase
             Txt.Draw(g, nm, Theme.TitleLarge, Theme.Text, new RectangleF(avRect.Right + Dimensions.Dp(12), topCardRect.Y + Dimensions.Dp(16), txtW, Dimensions.Dp(26)), 0);
             Txt.Draw(g, sub, SubFont, Theme.Muted, new RectangleF(avRect.Right + Dimensions.Dp(12), topCardRect.Y + Dimensions.Dp(43), txtW, Dimensions.Dp(18)), 0);
 
-            if (hoverId == 3)
-            {
-                using (SolidBrush sb = new SolidBrush(Theme.ErrorContainer))
-                    g.FillEllipse(sb, signOutBtnRect);
-            }
-            float loIco = Dimensions.DpF(21f);
-            Color loFg = hoverId == 3 ? Theme.OnErrorContainer : Theme.Error;
-            Ico.Draw(g, IK.Logout, new RectangleF(signOutBtnRect.X + (signOutBtnRect.Width - loIco) * 0.5f, signOutBtnRect.Y + (signOutBtnRect.Height - loIco) * 0.5f, loIco, loIco), loFg);
+            M3Buttons.DrawIconButton(g, signOutBtnRect, IK.Logout, false,
+                hoverId == 3 ? Theme.ErrorContainer : Color.Transparent,
+                hoverId == 3 ? Theme.OnErrorContainer : Theme.Error,
+                Color.Transparent, -1f, 0f, 0f, true, Dimensions.DpF(21f));
 
             if (hoverId == 4)
             {
@@ -605,19 +601,12 @@ class AccountDialogOverlay : SheetOverlayBase
                 new RectangleF(confirmCardRect.X + cPad, confirmCardRect.Y + Dimensions.Dp(50), innerW, Dimensions.Dp(64)), sf);
         }
 
-        if (confirmHover == 0)
-        {
-            using (SolidBrush hb = new SolidBrush(Color.FromArgb((int)Math.Round(22f * ca), Theme.Text)))
-                Gfx.FillRoundF(g, confirmCancelRect, confirmCancelRect.Height * 0.5f, hb);
-        }
-        Txt.Draw(g, "Cancel", Theme.BodyBold, Color.FromArgb(alpha, Theme.Text), confirmCancelRect, 1);
-
-        if (confirmHover == 1)
-        {
-            using (SolidBrush hb = new SolidBrush(Color.FromArgb((int)Math.Round(28f * ca), Theme.Error)))
-                Gfx.FillRoundF(g, confirmLogoutRect, confirmLogoutRect.Height * 0.5f, hb);
-        }
-        Txt.Draw(g, "Log out", Theme.BodyBold, Color.FromArgb(alpha, Theme.Error), confirmLogoutRect, 1);
+        M3Buttons.DrawButton(g, confirmCancelRect, "Cancel", Theme.BodyBold, null, false,
+            Color.Transparent, Color.FromArgb(alpha, Theme.Text), Color.Transparent, -1f, 0f,
+            confirmHover == 0 ? 1f : 0f, 0f, true, false);
+        M3Buttons.DrawButton(g, confirmLogoutRect, "Log out", Theme.BodyBold, null, false,
+            Color.Transparent, Color.FromArgb(alpha, Theme.Error), Color.Transparent, -1f, 0f,
+            confirmHover == 1 ? 1f : 0f, 0f, true, false);
     }
 
     static void DrawSavedProfileRow(Graphics g, Rectangle r, Rectangle remRect, bool roundTop, bool roundBot,

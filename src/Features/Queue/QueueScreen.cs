@@ -31,7 +31,8 @@ partial class QueueView : Control, IUiComponent
     public Action<int> FilterChanged;
     public Action<int> TrackActivated;
     public Action<int, Point> TrackMoreClicked;
-    public Action<int, int, bool> Reordered;
+    public Action<int, int, bool> ReorderStep;
+    public Action<int, int, bool> ReorderFinished;
     public Action<int> TrackSwipeRemoved;
     public Action<List<int>> BatchPlayRequested;
     public Action<List<int>> BatchAddToPlaylistRequested;
@@ -93,8 +94,10 @@ partial class QueueView : Control, IUiComponent
     int rippleVisIdx = -1;
     float rippleX = 0f, rippleY = 0f, rippleT = 0f;
     int dragFromVisIdx = -1;
-    int dragTargetVisIdx = -1;
-    bool dragTargetAboveAutoplay = true;
+    int dragGrabOffY = 0;
+    int dragOrigQi = -1;
+    bool dragMoved = false;
+    bool dragFinalAboveAutoplay = true;
     int dragCurY = 0;
     System.Windows.Forms.Timer holdTimer;
     bool holdArmed, holdFired;
@@ -254,17 +257,87 @@ partial class QueueView : Control, IUiComponent
         return Dimensions.Dp(44);
     }
 
-    bool IsDragTargetEffective(int divVisIdx)
+    void PerformLiveQueueReorderStep()
     {
-        if (dragFromVisIdx < 0 || dragTargetVisIdx < 0 || dragFromVisIdx >= visibleIndices.Count)
-            return false;
-        bool hasAp = autoplayOn && divVisIdx >= 0 && divVisIdx <= visibleIndices.Count;
-        bool wasInAp = hasAp && dragFromVisIdx >= divVisIdx;
-        bool toAboveAp = hasAp && (dragTargetVisIdx < divVisIdx || (dragTargetVisIdx == divVisIdx && dragTargetAboveAutoplay));
-        bool toBelowAp = hasAp && (dragTargetVisIdx > divVisIdx || (dragTargetVisIdx == divVisIdx && !dragTargetAboveAutoplay));
-        if ((wasInAp && toAboveAp) || (!wasInAp && toBelowAp))
-            return true;
-        return dragTargetVisIdx != dragFromVisIdx && dragTargetVisIdx != dragFromVisIdx + 1;
+        if (dragFromVisIdx < 0 || dragFromVisIdx >= allTracks.Count || allTracks.Count <= 0) return;
+        int rowH = QueueRowH();
+        int stride = QueueRowStride();
+        bool inSel = selectMode || selectedIndices.Count > 0;
+        int divVisIdx = AutoplayDividerVisIndex(inSel);
+        int divH = AutoplayDividerHeight(inSel);
+        int floatTopY = Math.Max(rListArea.Y, Math.Min(Math.Max(rListArea.Y, rListArea.Bottom - rowH), dragCurY - dragGrabOffY));
+        int dragCenterRelY = (floatTopY + rowH / 2) - rListArea.Y + scrollY;
+
+        int targetVi;
+        bool wantAboveAp;
+        bool boundaryChanged;
+        if (autoplayOn && AutoplayStartIndex >= 0 && AutoplayStartIndex <= allTracks.Count && divVisIdx >= 0 && divH > 0)
+        {
+            bool curInAp = dragFromVisIdx >= divVisIdx;
+            int divMidY = divVisIdx * stride + divH / 2;
+            if (dragCenterRelY < divMidY)
+            {
+                wantAboveAp = true;
+                int maxIdx = curInAp ? divVisIdx : Math.Max(0, divVisIdx - 1);
+                targetVi = Math.Max(0, Math.Min(maxIdx, dragCenterRelY / stride));
+            }
+            else
+            {
+                wantAboveAp = false;
+                int belowRel = dragCenterRelY - divH;
+                int minIdx = curInAp ? divVisIdx : Math.Max(0, divVisIdx - 1);
+                targetVi = Math.Max(minIdx, Math.Min(allTracks.Count - 1, belowRel / stride));
+            }
+            boundaryChanged = (curInAp && wantAboveAp) || (!curInAp && !wantAboveAp);
+        }
+        else
+        {
+            wantAboveAp = true;
+            boundaryChanged = false;
+            targetVi = Math.Max(0, Math.Min(allTracks.Count - 1, dragCenterRelY / stride));
+        }
+
+        if (targetVi == dragFromVisIdx && !boundaryChanged) return;
+
+        int fromVi = dragFromVisIdx;
+        if (targetVi != fromVi)
+        {
+            Track mv = allTracks[fromVi];
+            allTracks.RemoveAt(fromVi);
+            allTracks.Insert(targetVi, mv);
+            if (CurrentIndex == fromVi) CurrentIndex = targetVi;
+            else if (fromVi < CurrentIndex && targetVi >= CurrentIndex) CurrentIndex--;
+            else if (fromVi > CurrentIndex && targetVi <= CurrentIndex) CurrentIndex++;
+        }
+        if (boundaryChanged)
+        {
+            if (dragFromVisIdx >= divVisIdx && wantAboveAp) AutoplayStartIndex++;
+            else AutoplayStartIndex = Math.Max(0, AutoplayStartIndex - 1);
+        }
+        dragFromVisIdx = targetVi;
+        dragMoved = true;
+        dragFinalAboveAutoplay = wantAboveAp;
+        gpuDataVer++;
+        if (ReorderStep != null) ReorderStep(fromVi, targetVi, wantAboveAp);
+    }
+
+    void FinishDragReorder()
+    {
+        if (dragFromVisIdx < 0) return;
+        int origQi = dragOrigQi;
+        int finalVi = dragFromVisIdx;
+        bool moved = dragMoved;
+        bool aboveAp = dragFinalAboveAutoplay;
+        dragFromVisIdx = -1;
+        dragOrigQi = -1;
+        dragMoved = false;
+        hoverOnDrag = false;
+        Cursor = AppCursors.Default;
+        Capture = false;
+        gpuDataVer++;
+        if (moved && ReorderFinished != null)
+            ReorderFinished(origQi, finalVi, aboveAp);
+        Invalidate();
     }
 
     int QueueItemTopY(int vi, int stride, int divVisIdx, int divH)
@@ -303,9 +376,12 @@ partial class QueueView : Control, IUiComponent
 
     public void SetQueue(List<Track> tracks, Track cur, int curIdx)
     {
-        allTracks = tracks ?? new List<Track>();
+        allTracks = tracks != null ? new List<Track>(tracks) : new List<Track>();
         Current = cur;
         CurrentIndex = curIdx;
+        dragFromVisIdx = -1;
+        dragOrigQi = -1;
+        dragMoved = false;
 
         List<int> toRemove = new List<int>();
         foreach (int idx in selectedIndices)
@@ -377,30 +453,7 @@ partial class QueueView : Control, IUiComponent
         {
             if (Cursor != AppCursors.Grabbing) Cursor = AppCursors.Grabbing;
             dragCurY = Math.Max(rListArea.Y, Math.Min(rListArea.Bottom, e.Y));
-            int stride = QueueRowStride();
-            bool inSel = selectMode || selectedIndices.Count > 0;
-            int divVisIdx = AutoplayDividerVisIndex(inSel);
-            int divH = AutoplayDividerHeight(inSel);
-            int relY = dragCurY - rListArea.Y + scrollY;
-            if (divVisIdx >= 0 && divH > 0 && autoplayOn)
-            {
-                if (relY < divVisIdx * stride + divH * 0.5f)
-                {
-                    dragTargetAboveAutoplay = true;
-                    dragTargetVisIdx = Math.Max(0, Math.Min(divVisIdx, (relY + stride / 2) / stride));
-                }
-                else
-                {
-                    dragTargetAboveAutoplay = false;
-                    int belowRel = relY - divH;
-                    dragTargetVisIdx = Math.Max(divVisIdx, Math.Min(visibleIndices.Count, (belowRel + stride / 2) / stride));
-                }
-            }
-            else
-            {
-                dragTargetAboveAutoplay = true;
-                dragTargetVisIdx = Math.Max(0, Math.Min(visibleIndices.Count, (relY + stride / 2) / stride));
-            }
+            PerformLiveQueueReorderStep();
             Invalidate();
             return;
         }
@@ -688,9 +741,11 @@ partial class QueueView : Control, IUiComponent
                 {
                     int divVisIdx = AutoplayDividerVisIndex(selectMode || selectedIndices.Count > 0);
                     dragFromVisIdx = vi;
-                    dragTargetVisIdx = vi;
-                    dragTargetAboveAutoplay = !(autoplayOn && divVisIdx >= 0 && vi >= divVisIdx);
+                    dragOrigQi = visibleIndices[vi];
+                    dragGrabOffY = Math.Max(0, Math.Min(QueueRowH(), e.Y - rowRects[vi].Y));
                     dragCurY = e.Y;
+                    dragMoved = false;
+                    dragFinalAboveAutoplay = !(autoplayOn && divVisIdx >= 0 && vi >= divVisIdx);
                     Cursor = AppCursors.Grabbing;
                     Capture = true;
                     Invalidate();
@@ -774,23 +829,7 @@ partial class QueueView : Control, IUiComponent
         }
         if (dragFromVisIdx >= 0)
         {
-            int divVisIdx = AutoplayDividerVisIndex(selectMode || selectedIndices.Count > 0);
-            bool effective = IsDragTargetEffective(divVisIdx);
-            int fromVis = dragFromVisIdx;
-            int toSlot = dragTargetVisIdx;
-            bool aboveAp = dragTargetAboveAutoplay;
-            dragFromVisIdx = -1;
-            dragTargetVisIdx = -1;
-            hoverOnDrag = false;
-            Cursor = AppCursors.Default;
-            Capture = false;
-            if (effective && Reordered != null)
-            {
-                int fromQi = visibleIndices[fromVis];
-                int insertBeforeQi = (toSlot < visibleIndices.Count) ? visibleIndices[toSlot] : allTracks.Count;
-                Reordered(fromQi, insertBeforeQi, aboveAp);
-            }
-            Invalidate();
+            FinishDragReorder();
             base.OnMouseUp(e);
             return;
         }
@@ -808,6 +847,8 @@ partial class QueueView : Control, IUiComponent
     {
         if (sheetDrag.Active && !Capture)
             TryEndQueueSheetDrag();
+        else if (dragFromVisIdx >= 0 && !Capture)
+            FinishDragReorder();
         base.OnMouseCaptureChanged(e);
     }
 
